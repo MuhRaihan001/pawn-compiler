@@ -1,52 +1,65 @@
-# Pawn yang Sudah Dimodifikasi — REFERENCE.md
-## Referensi Fitur Modern dan Pengembangan Bahasa Pawn
+# Pawn yang Sudah Dimodifikasi: Referensi Bahasa
 
-> Dokumen ini menjelaskan fitur-fitur modern yang ditambahkan pada Pawn yang Sudah Dimodifikasi berdasarkan source code, dokumentasi referensi, dan test fixture pada snapshot compiler yang diperiksa. Contoh menggunakan kasus pemrograman umum—inventaris, transaksi, dokumen, konfigurasi, dan pengolahan data—bukan API game atau objek `Player`.
+Dokumen ini menjelaskan fitur tambahan pada compiler Pawn di repository ini. Isinya disusun berdasarkan source code, dokumentasi, dan file test pada snapshot yang diperiksa.
 
-## Daftar Isi
+## Cara membaca dokumen ini
 
-1. [Gambaran Umum](#gambaran-umum)
-2. [Strict Type System](#1-strict-type-system)
-3. [Object-Oriented Programming](#2-object-oriented-programming-oop)
-4. [Dot Operator untuk OOP dan JSON](#3-dot-operator-untuk-oop-dan-json)
-5. [JSON Native](#4-json-native)
-6. [Namespace](#5-namespace)
-7. [Dynamic Slice](#6-dynamic-slice)
-8. [Ownership, Borrowing, dan Deterministic Destruction](#7-ownership-borrowing-dan-deterministic-destruction)
-9. [Nested Inline Function dan Scope Capture](#8-nested-inline-function-dan-scope-capture)
-10. [Modern Compiler Diagnostics](#9-modern-compiler-diagnostics)
-11. [Compiler Cache dan Precompiled State](#10-compiler-cache-dan-precompiled-state)
-12. [Built-in File I/O (`readFile` dan `writeFile`)](#11-built-in-file-io-readfile-dan-writefile)
-13. [Async / Await dan Tipe `Task`](#12-async--await-dan-tipe-task)
-14. [Optimasi Compiler, Size Mode (`-Os`), dan Laporan AMX (`--size-report`)](#13-optimasi-compiler-size-mode--os-dan-laporan-amx---size-report)
-15. [Kompatibilitas Pawn yang Sudah Dimodifikasi dengan Pawn Klasik](#kompatibilitas-pawn-yang-sudah-dimodifikasi-dengan-pawn-klasik)
-16. [Referensi](#referensi)
+- Baru mengenal Pawn? Baca [Dasar-dasar](#dasar-dasar) dan [Mulai cepat](#mulai-cepat) terlebih dahulu.
+- Sudah terbiasa dengan Pawn? Langsung buka fitur yang dicari lewat daftar isi.
+- Sebagian besar fitur disajikan dengan urutan yang sama: fungsinya, cara menulisnya, contoh, lalu aturan atau batasan.
 
----
+Contoh kode memakai kasus umum seperti inventaris, transaksi, dan konfigurasi. `assert(...)` dipakai untuk menunjukkan hasil yang diharapkan: program berhenti dengan error jika kondisinya salah.
 
-## Gambaran Umum
+## Daftar isi
 
-### Pawn Klasik
+- [Dasar-dasar](#dasar-dasar)
+- [Mulai cepat](#mulai-cepat)
+- [1. Strict Type System](#1-strict-type-system)
+- [2. Class dan OOP](#2-class-dan-oop)
+- [3. Operator titik](#3-operator-titik)
+- [4. JSON](#4-json)
+- [5. Namespace](#5-namespace)
+- [6. Dynamic Slice](#6-dynamic-slice)
+- [7. Ownership dan Borrowing](#7-ownership-dan-borrowing)
+- [8. Inline function bersarang](#8-inline-function-bersarang)
+- [9. Diagnostik compiler](#9-diagnostik-compiler)
+- [10. Compiler cache](#10-compiler-cache)
+- [11. Baca dan tulis file](#11-baca-dan-tulis-file)
+- [12. Async, Await, dan Task](#12-async-await-dan-task)
+- [13. Target runtime (-V)](#13-target-runtime--v)
+- [14. Optimasi dan laporan ukuran](#14-optimasi-dan-laporan-ukuran)
+- [Kompatibilitas dengan Pawn Klasik](#kompatibilitas-dengan-pawn-klasik)
+- [Perbandingan dengan library](#perbandingan-dengan-library)
+- [Lampiran: hasil benchmark](#lampiran-hasil-benchmark)
+- [Sumber rujukan](#sumber-rujukan)
 
-Pawn Klasik adalah bahasa pemrograman *embedded scripting* dengan sintaks yang menyerupai C. Bahasa ini dirancang agar dapat ditanamkan ke dalam aplikasi lain, sehingga script dapat menjalankan logika tertentu dan berinteraksi dengan fasilitas yang disediakan oleh aplikasi host.
+## Dasar-dasar
 
-Source code Pawn Klasik tidak dijalankan langsung sebagai program native. Compiler menerjemahkannya menjadi P-Code atau bytecode yang kemudian dieksekusi oleh *Abstract Machine* (AMX). Desain ini mengutamakan runtime yang kecil, eksekusi yang deterministik, dan integrasi yang relatif ringan dengan aplikasi host.
+### Apa itu Pawn
 
-Secara dasar, Pawn Klasik menggunakan beberapa elemen berikut:
+Pawn adalah bahasa skrip dengan sintaks mirip C yang ditanamkan ke dalam aplikasi lain. Compiler mengubah source code menjadi P-Code (bytecode), lalu P-Code dijalankan oleh Abstract Machine (AMX).
 
-- `new` untuk mendeklarasikan variabel.
-- Array untuk menyimpan kumpulan nilai. Array multidimensi juga tersedia.
-- Tag seperti `Float:` dan `bool:` untuk menandai maksud atau kategori nilai.
-- Fungsi dengan parameter dan nilai kembalian.
-- Struktur kendali seperti `if`, `for`, `while`, dan `switch`.
-- `stock`, `public`, dan `native` untuk kebutuhan deklarasi fungsi yang berbeda.
-- `#include`, `#define`, dan directive preprocessor untuk mengorganisasi serta memproses source code.
+### Istilah yang dipakai
 
-Tag Pawn perlu dibedakan dari tipe data ketat pada bahasa modern. Pada Pawn Klasik, nilai pada dasarnya disimpan dalam unit data bernama *cell*. Tag membantu compiler memeriksa kesesuaian penggunaan nilai, tetapi tidak membentuk sistem tipe eksplisit seperti `int`, `string`, atau tipe class yang diperiksa secara ketat.
+| Istilah | Arti |
+| --- | --- |
+| Pawn Klasik | Pawn tanpa fitur tambahan dari repository ini |
+| Cell | Satuan data dasar Pawn |
+| AMX | Mesin virtual yang menjalankan hasil kompilasi (file `.amx`) |
+| Host | Aplikasi yang menjalankan script, misalnya server game |
+| Native function | Fungsi yang disediakan host atau plugin, dideklarasikan dengan kata kunci `native` |
+| Heap | Area memori untuk data yang ukurannya ditentukan saat program berjalan |
+| Coroutine | Fungsi yang bisa dijeda lalu dilanjutkan dari titik terakhir |
 
-### Sintaks dasar Pawn Klasik
+Dalam dokumen ini, "fitur bawaan" berarti fitur yang disediakan compiler atau runtime. Ini berbeda dari kata kunci `native`:
 
-Contoh berikut hanya memperlihatkan bentuk umum deklarasi variabel, array, fungsi, tag, dan percabangan. Ini bukan daftar lengkap sintaks Pawn Klasik.
+```pawn
+native SomeFunction(...);
+```
+
+Fitur bawaan tidak menggantikan API milik host. Akses database, jaringan, dan API aplikasi tetap disediakan oleh native function.
+
+### Pawn Klasik secara singkat
 
 ```pawn
 new quantity = 5;
@@ -64,47 +77,21 @@ main() {
         subtotal = subtotal + numbers[0];
     }
 }
-````
+```
 
-Pada contoh tersebut, `Float:` merupakan tag yang menandai nilai pecahan, sedangkan `numbers` adalah array dengan tiga elemen. Fungsi `CalculateSubtotal` menerima parameter dan mengembalikan nilai bertag `Float:`. Bentuk deklarasi ini merupakan gaya Pawn Klasik, bukan sintaks tipe eksplisit yang diperkenalkan oleh Pawn yang Sudah Dimodifikasi.
+Pada contoh ini, `new` mendeklarasikan variabel dan `Float:` adalah tag untuk nilai pecahan. Tag membantu compiler memeriksa pemakaian nilai, tetapi bukan sistem tipe yang ketat.
 
-### **Batasan desain Pawn Klasik**
+Batasan Pawn Klasik yang melatarbelakangi fitur tambahan:
 
-Pawn Klasik memiliki batasan yang berkaitan dengan tujuan awalnya sebagai bahasa skrip tertanam. Beberapa hal yang perlu dipahami sebelum membahas pengembangannya adalah:
+- Data disimpan dalam cell. Struktur data umumnya dibuat dengan array, tag, dan enum.
+- Tidak ada `class` atau `struct`.
+- String berupa array karakter.
+- Tidak ada pointer umum atau alokasi memori dinamis bebas.
+- Akses file, jaringan, atau database bergantung pada host atau library.
 
-- **Model data berbasis cell:** Pawn Klasik tidak menggunakan sistem tipe data umum seperti bahasa yang memiliki tipe integer, string, dan object dengan representasi masing-masing. Tag memberikan pemeriksaan penggunaan, tetapi bukan pengganti sistem tipe ketat.
-- **Array sebagai struktur data utama:** Pawn Klasik tidak menyediakan konstruksi `struct` atau `class` seperti bahasa OOP pada umumnya. Array, tag, dan indeks simbolis dapat digunakan untuk menyusun data dengan bentuk yang lebih terstruktur, tetapi pendekatan tersebut tidak sama dengan class yang memiliki field, method, dan aturan akses.
-- **String berbasis array:** string pada model klasik direpresentasikan melalui array karakter, bukan tipe string dinamis bawaan bahasa.
-- **Pengelolaan memori terbatas pada lingkungan abstrak:** bahasa ini tidak menyediakan pointer umum, alokasi memori dinamis bebas, atau akses langsung ke sistem operasi dan perangkat keras dari script. Kebutuhan tersebut bergantung pada fasilitas yang diekspos oleh aplikasi host.
-- **Library bergantung pada host:** Pawn Klasik tidak membawa standard library umum yang lengkap untuk semua kebutuhan aplikasi. Fungsi seperti akses database, jaringan, filesystem, atau API khusus aplikasi biasanya disediakan melalui native function atau library tambahan.
-- **Abstraksi tingkat bahasa lebih sederhana:** beberapa pola seperti pengelompokan kode, pengelolaan koleksi, dan pengaturan masa hidup resource umumnya memerlukan array, fungsi, konvensi pemrograman, atau bantuan library/plugin.
+## Mulai cepat
 
-Batasan tersebut bukan berarti Pawn Klasik tidak dapat digunakan untuk membuat program yang kompleks. Bahasa ini memang memprioritaskan ukuran runtime, prediktabilitas, dan integrasi dengan host daripada menyediakan seluruh fasilitas bahasa pemrograman umum.
-
-### **Pawn yang Sudah Dimodifikasi**
-
-Pawn yang Sudah Dimodifikasi merupakan pengembangan pada level compiler terhadap fondasi Pawn Klasik. Tujuannya adalah memperluas cara programmer menulis dan memeriksa script, tanpa menghilangkan pola Pawn Klasik yang masih dibutuhkan.
-
-Pengembangan ini menambahkan sejumlah kemampuan yang dikenali langsung oleh compiler, antara lain:
-
-- Strict Type System.
-- Object-Oriented Programming (OOP).
-- Dot operator untuk member class dan property JSON.
-- JSON sebagai tipe data bahasa.
-- Namespace.
-- Dynamic Slice.
-- Ownership dan Borrowing.
-- Nested Inline Function dan Scope Capture.
-- Modern Compiler Diagnostics.
-- Compiler Cache dan Precompiled State.
-- Built-in File I/O (`readFile` dan `writeFile`).
-- Async / Await dan tipe `Task`.
-
-Perbedaan pentingnya terletak pada lapisan implementasi. Sebagian kebutuhan yang sebelumnya ditangani dengan pola array, fungsi, atau library kini memperoleh dukungan sintaks dan pemeriksaan di compiler. Contohnya, Pawn Klasik dapat menyusun data menggunakan array dan fungsi terpisah, sedangkan Pawn yang Sudah Dimodifikasi menyediakan deklarasi `class` dengan field dan method. Keduanya tidak boleh dianggap sebagai sintaks atau mekanisme yang sama.
-
-Fitur-fitur Pawn yang Sudah Dimodifikasi akan dibahas pada bagian berikutnya. Setiap pembahasan membedakan kemampuan bahasa Pawn Klasik, dukungan library yang relevan, dan fitur yang benar-benar ditambahkan pada compiler dalam repository ini.
-
-### **Contoh gaya Pawn yang Sudah Dimodifikasi**
+Contoh berikut memakai class, tipe eksplisit, dan `assert`.
 
 ```pawn
 class Product {
@@ -133,37 +120,29 @@ main() {
 }
 ```
 
-## **1. Strict Type System**
+Untuk mengompilasi dan menjalankan script:
 
-### **Penjelasan**
+```bash
+pawncc script.pwn
+amxrun script.amx
+```
 
-Strict Type System memungkinkan programmer menyatakan tipe data secara eksplisit pada variabel, parameter fungsi, nilai kembalian fungsi, dan field class.
+## 1. Strict Type System
 
-Tipe yang terlihat pada implementasi Pawn yang Sudah Dimodifikasi meliputi:
+Anda dapat menuliskan tipe data pada variabel, parameter, nilai kembalian, dan field class. Compiler menolak nilai yang tipenya tidak sesuai.
 
-| Tipe       | Kegunaan                            |
-| ---------- | ----------------------------------- |
-| `int`      | Bilangan bulat                      |
-| `float`    | Bilangan pecahan                    |
-| `bool`     | Nilai benar atau salah              |
-| `string`   | String dinamis                      |
-| `json`     | Nilai JSON                          |
-| `Task`     | Handle hasil operasi asinkron       |
-| `any`      | Nilai fleksibel                     |
-| Tipe class | Handle instance dari class tertentu |
+**Sintaks:** `nama: tipe`. Tipe kembalian ditulis setelah daftar parameter.
 
-Anotasi variabel dan parameter menggunakan pola `nama: tipe`, sedangkan tipe kembalian fungsi ditulis setelah daftar parameter.
-
-Pawn Klasik memiliki tag seperti `Float:` dan `bool:`, tetapi tag Pawn tidak sama dengan sistem tipe eksplisit Pawn yang Sudah Dimodifikasi. Tag klasik terutama membantu membedakan kategori nilai dalam aturan compiler; Pawn yang Sudah Dimodifikasi menambahkan pemeriksaan tipe yang lebih langsung pada deklarasi, parameter, return, field, JSON, string, dan class.
-
-### **Kegunaan**
-
-- Menentukan tipe data yang diterima dan dikembalikan fungsi.
-- Menjelaskan kontrak data antarfungsi.
-- Mengurangi kesalahan akibat penggunaan tipe yang tidak sesuai.
-- Membantu pembaca memahami maksud suatu variabel tanpa menelusuri seluruh program.
-
-### **Contoh penggunaan: kalkulasi invoice**
+| Tipe | Isi |
+| --- | --- |
+| `int` | Bilangan bulat |
+| `float` | Bilangan pecahan |
+| `bool` | `true` atau `false` |
+| `string` | String dinamis |
+| `json` | Nilai JSON |
+| `Task` | Hasil operasi asinkron |
+| `any` | Nilai bebas, dipakai saat butuh fleksibilitas |
+| Nama class | Instance dari class tersebut |
 
 ```pawn
 stock CalculateSubtotal(price: float, quantity: int): float {
@@ -186,9 +165,7 @@ main() {
 }
 ```
 
-### **Perbandingan dengan Pawn Klasik dan library**
-
-Pada Pawn Klasik, programmer dapat menggunakan tag dan deklarasi tanpa anotasi tipe:
+Gaya Pawn Klasik tanpa anotasi tipe tetap didukung, tetapi pemeriksaannya tidak seketat di atas:
 
 ```pawn
 new quantity = 5;
@@ -199,41 +176,24 @@ stock Float:CalculateSubtotal(Float:price, quantity) {
 }
 ```
 
-Pendekatan klasik tetap berguna dan tetap didukung untuk kode Pawn Klasik. Namun, deklarasi tersebut tidak memberikan cakupan pemeriksaan yang sama dengan anotasi tipe Pawn yang Sudah Dimodifikasi. Library seperti PawnPlus dapat menyediakan tipe runtime tambahan—misalnya string atau koleksi dinamis—tetapi tipe runtime dari plugin tidak otomatis menjadi sistem tipe statis yang diperiksa compiler.
+## 2. Class dan OOP
 
-### **Manfaat**
+`class` menggabungkan data (field) dan fungsi (method) dalam satu tipe.
 
-- Kesalahan tipe dapat ditemukan saat kompilasi.
-- Kontrak fungsi lebih eksplisit.
-- Kode lebih mudah dibaca dan dirawat.
-- Informasi tipe dapat dimanfaatkan oleh editor dan tooling.
-- Programmer tetap dapat menggunakan `any` atau gaya Pawn Klasik ketika fleksibilitas diperlukan.
+| Sintaks | Fungsi |
+| --- | --- |
+| `constructor`, `destructor` | Dijalankan saat instance dibuat dan dihapus |
+| `new`, `delete` | Membuat dan menghapus instance |
+| `this` | Instance yang sedang dipakai |
+| `public`, `private` | Mengatur akses dari luar class |
+| `extends` | Mewarisi class lain |
+| `interface`, `implements` | Menetapkan method yang wajib dimiliki class |
+| `virtual`, `override` | Method yang boleh diganti oleh class turunan |
+| `super(...)`, `super.Method(...)` | Memanggil constructor atau method milik parent |
 
-## **2. Object-Oriented Programming (OOP)**
+Field boleh memiliki nilai default. Method boleh memiliki parameter bertipe dan tipe kembalian.
 
-### **Penjelasan**
-
-Pawn yang Sudah Dimodifikasi menyediakan sintaks `class` untuk menggabungkan data dan perilaku dalam satu tipe. Fitur yang ditunjukkan oleh source dan test fixture meliputi:
-
-- Deklarasi `class`.
-- Field dan method.
-- Constructor dan destructor.
-- Access modifier `public` dan `private`.
-- Referensi instance melalui `this`.
-- Pembuatan instance menggunakan `new`.
-- Penghapusan instance menggunakan `delete`.
-- Pewarisan melalui `extends` dan kontrak polimorfik melalui `interface` + `implements` (mendukung banyak interface sekaligus dan pewarisan antar-interface).
-- Pemanggilan constructor dan method parent menggunakan `super(...)` dan `super.Method(...)`.
-- Virtual method (`virtual` / `override`), dynamic dispatch saat runtime, serta virtual destructor.
-- Pemeriksaan tipe instance class dan kontrak implementasi interface saat kompilasi.
-
-Class dapat memiliki nilai default pada field. Method dapat menerima parameter bertipe dan memiliki tipe kembalian.
-
-### **Kegunaan**
-
-OOP berguna untuk memodelkan entitas yang memiliki data dan operasi terkait. Contohnya rekening bank, produk, dokumen, transaksi, perangkat, dan komponen aplikasi.
-
-### **Contoh penggunaan: rekening bank**
+### Class dasar
 
 ```pawn
 class BankAccount {
@@ -276,9 +236,9 @@ main() {
 }
 ```
 
-Field `balance` bersifat private. Kode di luar class tidak dapat mengaksesnya secara langsung dan harus menggunakan method yang disediakan class.
+`balance` bersifat `private`, sehingga hanya bisa diubah lewat method class.
 
-### **Contoh penggunaan inheritance: dokumen dan invoice**
+### Pewarisan
 
 ```pawn
 class Document {
@@ -317,23 +277,9 @@ main() {
 }
 ```
 
-### **Perbandingan dengan Pawn Klasik dan library**
+### Virtual method
 
-Pawn Klasik tidak memiliki deklarasi `class` bawaan seperti Pawn yang Sudah Dimodifikasi. Programmer biasanya menyusun data menggunakan array, tag, enum, dan fungsi yang menerima indeks atau array tersebut. Pola itu dapat bekerja, tetapi hubungan antara data dan fungsi tidak dibentuk sebagai class dengan constructor, destructor, access modifier, dan pemeriksaan tipe.
-
-PawnPlus menyediakan reflection dan dynamic structures. Fitur tersebut membantu membangun struktur data dinamis, tetapi tidak boleh dianggap identik dengan class Pawn yang Sudah Dimodifikasi. Pawn yang Sudah Dimodifikasi menyediakan deklarasi class dan pemeriksaan member sebagai bagian dari bahasa/compiler.
-
-### **Manfaat**
-
-- Data dan operasi terkait berada dalam satu struktur.
-- Encapsulation membatasi akses ke data internal.
-- Class dapat digunakan kembali dan dikembangkan melalui inheritance.
-- Constructor dan destructor menyediakan pengelolaan siklus hidup instance.
-- Pemeriksaan tipe class membantu mencegah penggunaan instance yang tidak sesuai.
-
-> **Virtual method & dynamic dispatch:** Class mendukung modifier `virtual` dan `override` pada method maupun destructor, serta `super.Method(...)` untuk pemanggilan statis ke implementasi parent. Ketika method `virtual` dipanggil melalui variabel atau parameter bertipe base class (termasuk `this.Method()` di dalam base class dan `delete` / `<owned>` cleanup pada virtual destructor), compiler melakukan dynamic dispatch berdasarkan `class_id` runtime objek.
-
-### **Contoh penggunaan virtual method dan dynamic dispatch**
+Saat method `virtual` dipanggil melalui variabel bertipe class induk, yang dijalankan adalah versi milik objek sebenarnya. Perilaku ini disebut dynamic dispatch. Aturan yang sama berlaku untuk `this.Method()` di dalam class induk dan untuk virtual destructor.
 
 ```pawn
 class Document {
@@ -388,7 +334,9 @@ main() {
 }
 ```
 
-### **Contoh penggunaan `interface` dan `implements`**
+### Interface
+
+Satu class dapat menerapkan beberapa interface. Interface juga dapat mewarisi interface lain. Compiler memeriksa bahwa semua method yang diwajibkan tersedia.
 
 ```pawn
 interface Printable {
@@ -428,24 +376,16 @@ main() {
 }
 ```
 
-## **3. Dot Operator untuk OOP dan JSON**
+## 3. Operator titik
 
-### **Penjelasan**
+Operator `.` bekerja sesuai tipe di sebelah kirinya:
 
-Dot operator (`.`) menyediakan sintaks akses member yang konsisten. Compiler menentukan makna akses berdasarkan tipe ekspresi di sebelah kiri operator.
+- Pada instance class: mengakses field atau memanggil method.
+- Pada nilai `json`: membaca atau mengubah property.
 
-- Pada instance class, dot operator mengakses field atau memanggil method.
-- Pada nilai JSON, dot operator membaca atau mengubah property object JSON.
-- Akses dapat dirangkai untuk menelusuri struktur bertingkat.
-- Akses array dapat digabungkan dengan dot operator, misalnya `order.items[0].name`.
+Akses dapat dirangkai dan digabung dengan indeks array, misalnya `order.items[0].name`.
 
-Dengan demikian, dot operator bukan hanya pemanis sintaks. Ia menjadi satu bentuk akses yang dipahami compiler untuk dua model data berbeda.
-
-### **Kegunaan**
-
-Dot operator membuat kode lebih ringkas dan mudah dibaca ketika bekerja dengan object class maupun data JSON. Programmer tidak perlu terus-menerus menulis fungsi getter atau setter hanya untuk mengambil property yang berada di dalam struktur bertingkat.
-
-### **Contoh penggunaan: akses field dan method class**
+### Pada class
 
 ```pawn
 class Product {
@@ -491,7 +431,9 @@ main() {
 }
 ```
 
-### **Contoh penggunaan: akses JSON bertingkat**
+Catatan: contoh ini hanya menghapus `cart`. Objek `product` tidak dihapus secara eksplisit.
+
+### Pada JSON
 
 ```pawn
 main() {
@@ -523,61 +465,20 @@ main() {
 }
 ```
 
-### **Perbandingan dengan library dan pola Pawn lama**
+## 4. JSON
 
-Pada OOP, Pawn Klasik biasanya memerlukan pola array/tag dan fungsi terpisah. Library tidak dapat menambahkan semantik class compiler yang sama hanya dengan menyediakan fungsi helper.
+Tipe `json` menyimpan object atau array yang dapat ditulis langsung di dalam kode. Isinya boleh berupa object bersarang, array, string, angka, boolean, dan `null`.
 
-Pada JSON, perbedaan ergonominya terlihat jelas. Library [Southclaws/pawn-json](https://github.com/Southclaws/pawn-json) menggunakan node dan fungsi eksplisit. Untuk membaca property bersarang, programmer mengambil node object terlebih dahulu, kemudian membaca nilai melalui fungsi seperti `JSON_GetObject` dan `JSON_GetString`:
+| Operasi | Fungsi |
+| --- | --- |
+| `data.key`, `data["key"]`, `data[0]` | Membaca atau mengubah nilai |
+| `json_push(array, value)` | Menambah elemen array |
+| `len(value)` | Menghitung jumlah elemen |
+| `json_parse(string)` | Mengubah string menjadi `json` |
+| `json_stringify(value)` | Mengubah `json` menjadi string |
+| `json_type(value)` | Memeriksa jenis nilai |
 
-```pawn
-// Pola library pawn-json:
-new Node:customer;
-new name[64];
-
-JSON_GetObject(order, "customer", customer);
-JSON_GetString(customer, "name", name);
-```
-
-Pawn yang Sudah Dimodifikasi dapat mengekspresikan akses yang sama dengan:
-
-```pawn
-// Pola Pawn yang Sudah Dimodifikasi:
-new name: string = order.customer.name;
-```
-
-Kedua pendekatan tidak memiliki API atau ABI yang sama. Contoh library di atas mengikuti pola API `pawn-json`; contoh Pawn yang Sudah Dimodifikasi menggunakan tipe dan dot access yang disediakan compiler/runtime Pawn yang Sudah Dimodifikasi.
-
-### **Manfaat**
-
-- Sintaks akses object menjadi lebih natural.
-- Field dan method class menggunakan pola yang familiar.
-- Property JSON dapat dibaca dan diubah tanpa rangkaian getter/setter manual.
-- Struktur bertingkat lebih mudah dipahami.
-- Akses array dan property dapat digabungkan dalam satu ekspresi.
-- Satu operator mendukung dua model data dengan perilaku yang ditentukan compiler berdasarkan tipe.
-
-## **4. JSON Native**
-
-### **Penjelasan**
-
-Pawn yang Sudah Dimodifikasi menyediakan tipe `json` dan sintaks literal untuk membuat object maupun array JSON langsung di dalam kode. Struktur JSON dapat berisi object bersarang, array, string, angka, boolean, dan `null`.
-
-Operasi yang terlihat pada implementasi dan test fixture mencakup:
-
-- Membuat object dan array JSON melalui literal.
-- Membaca nilai melalui dot operator, key, atau index.
-- Mengubah property object dan elemen array.
-- Menambahkan elemen array menggunakan `json_push`.
-- Mengukur jumlah elemen menggunakan `len`.
-- Mengubah JSON menjadi string menggunakan `json_stringify`.
-- Membuat JSON dari string menggunakan `json_parse`.
-- Memeriksa jenis nilai menggunakan `json_type`.
-
-### **Kegunaan**
-
-JSON banyak digunakan untuk konfigurasi aplikasi, data API, payload komunikasi, metadata, penyimpanan semi-terstruktur, dan pertukaran informasi antarsistem.
-
-### **Contoh penggunaan: data pesanan**
+### Membuat dan mengubah data
 
 ```pawn
 main() {
@@ -614,7 +515,9 @@ main() {
 }
 ```
 
-### **Contoh penggunaan: parsing dan serialisasi**
+### Parsing dan serialisasi
+
+Parsing berarti membaca teks menjadi data. Serialisasi adalah kebalikannya.
 
 ```pawn
 main() {
@@ -635,16 +538,14 @@ main() {
 }
 ```
 
-### **Format Specifier JSON (`%j` dan `j`)**
+### Format `%j` dan `j`
 
-Compiler menyediakan format specifier khusus untuk memformat atau meneruskan nilai `json` melalui string format pada fungsi variadic:
-
-| Fungsi | Specifier | Perilaku | Target / Hasil |
-| --- | --- | --- | --- |
-| `printf`, `format`, dan fungsi format `%` lainnya | `%j` | Compiler menulis ulang `%j` menjadi `%s` di bytecode AMX dan men-serialize argumen via `json_stringify` (mendukung width/precision seperti `%.20j`, `%-15j`, serta escape `%%j`) | Output string JSON valid (`{"a":1}`, `[1,2]`, `"teks"`, `true`, `null`) |
-| `printf`, `format` (elemen JSON) | `%s`, `%d`/`%i`/`%x`/`%c`, `%f` | Elemen JSON otomatis di-unbox sesuai specifier (`%s` tanpa tanda kutip, `%d`/`%i` ke integer, `%f` ke float) | Nilai elemen langsung sesuai tipe format |
-| `CallLocalFunction`, `SetTimerEx` | `j` (tanpa `%`) | Compiler menulis ulang `j` menjadi `i` pada argumen format dan mengirim handle `json` secara langsung (1 cell, zero-copy dalam AMX yang sama) | Callback menerima parameter bertipe `json`, mis. `public OnOrderEvent(id, data: json)` |
-| `CallRemoteFunction` | `j` (tanpa `%`) | Compiler menulis ulang `j` menjadi `s` dan mengirim hasil serialisasi `json_stringify` agar aman lintas AMX/script | Callback menerima string JSON (`const data[]`) yang dapat di-`json_parse` |
+| Dipakai pada | Penulisan | Hasil |
+| --- | --- | --- |
+| `printf`, `format`, dan fungsi format sejenis | `%j` | Teks JSON. Lebar dan presisi didukung (`%.20j`, `%-15j`); `%%j` mencetak `%j` apa adanya |
+| `printf`, `format` untuk satu elemen JSON | `%s`, `%d`, `%i`, `%x`, `%c`, `%f` | Nilai elemen sesuai format. `%s` tanpa tanda kutip |
+| `CallLocalFunction`, `SetTimerEx` | `j` | Callback menerima handle `json` langsung |
+| `CallRemoteFunction` | `j` | Callback menerima string JSON (`const data[]`), lalu dapat di-`json_parse` |
 
 ```pawn
 forward OnOrderUpdated(orderId, payload: json);
@@ -665,75 +566,21 @@ main() {
 }
 ```
 
-### **VM-Native C JSON & `.env` Engine (`amxjson`)**
+### Engine JSON native (`-V+`)
 
-Pada VM yang diperbarui (`amxrun` dan `pawnruns`), seluruh operasi JSON dan parser `.env` (`__json_*`, `__file_parse_auto`, `__json_stringify`, `__json_clone`, `__json_destroy`) dijalankan langsung oleh engine C native (`amxjson.c`) — bukan lagi interpreter pure-Pawn yang disisipkan ke bytecode:
+Dengan opsi [`-V+`](#13-target-runtime--v), operasi JSON dan pembacaan `.env` dijalankan oleh kode C di VM (`amxjson.c`):
 
-- **Alokasi memori asli (`malloc`/`realloc`/`free`):** node JSON disimpan pada heap C di VM tanpa membebani array statis `__rt_heap` milik AMX. Saat variabel `json<owned>` keluar dari scope, `__json_destroy` langsung membebaskan seluruh subtree node secara rekursif ke RAM host.
-- **Lazy hydration untuk global JSON literal:** deklarasi global seperti `new g_config: json = { ... };` tetap di-encode pada segmen DATA saat kompilasi, lalu otomatis di-import ke node C pada akses atau mutasi pertama sehingga pembacaan dan mutasi runtime bekerja konsisten.
-- **Ukuran bytecode & performa:** pemindahan engine JSON ke VM memangkas ukuran kode `.amx` secara signifikan (pada fixture `json_basic.pwn` `-O1`, ukuran segmen kode turun **67%** dari `39,152 B` menjadi `13,048 B` dengan waktu eksekusi ~6x lebih cepat).
+- Node JSON disimpan di heap milik VM. Variabel `json<owned>` membebaskan seluruh isinya saat keluar dari scope.
+- JSON literal global dimuat ke node C saat pertama kali diakses.
+- Ukuran file `.amx` menjadi lebih kecil. Angkanya ada di [lampiran](#lampiran-hasil-benchmark).
 
-### **Perbandingan dengan library pawn-json**
+Tanpa `-V+`, JSON tetap berfungsi dan dijalankan sebagai kode Pawn di dalam `.amx`.
 
-Library [Southclaws/pawn-json](https://github.com/Southclaws/pawn-json) menyediakan API JSON berbasis `Node:`. Programmer membangun object dengan `JSON_Object`, `JSON_String`, `JSON_Int`, dan `JSON_Array`, lalu membaca property menggunakan fungsi seperti `JSON_GetString`, `JSON_GetInt`, `JSON_GetObject`, dan `JSON_GetArray`.
+## 5. Namespace
 
-Contoh membangun data dengan library:
+Namespace mengelompokkan deklarasi agar nama yang sama dari modul berbeda tidak bertabrakan.
 
-```pawn
-// Pola library pawn-json:
-new Node:order = JSON_Object(
-    "customer",
-    JSON_Object(
-        "name", JSON_String("Nadia")
-    ),
-    "total",
-    JSON_Int(350000)
-);
-
-new Node:customer;
-new customerName[64];
-
-JSON_GetObject(order, "customer", customer);
-JSON_GetString(customer, "name", customerName);
-```
-
-Dengan Pawn yang Sudah Dimodifikasi, struktur yang sama dapat ditulis sebagai literal dan dibaca langsung:
-
-```pawn
-// Pola Pawn yang Sudah Dimodifikasi:
-new order: json = {
-    customer: {
-        name: "Nadia"
-    },
-    total: 350000
-};
-
-new customerName: string = order.customer.name;
-```
-
-Perbedaannya adalah model pemrogramannya: `pawn-json` mengekspos API plugin/library berbasis node, sedangkan Pawn yang Sudah Dimodifikasi menyediakan tipe `json`, literal, akses property, dan operasi JSON sebagai bagian dari pengalaman bahasa. Ini bukan klaim bahwa Pawn yang Sudah Dimodifikasi menggunakan implementasi internal atau kompatibilitas API `pawn-json`.
-
-### **Manfaat**
-
-- Struktur JSON dapat dibuat langsung tanpa menyusun string manual.
-- Object dan array dapat diakses dengan sintaks ringkas.
-- JSON bertingkat lebih mudah dikelola.
-- Parsing dan serialisasi tersedia sebagai fasilitas Pawn yang Sudah Dimodifikasi.
-- Memudahkan integrasi dengan API dan sistem lain yang menggunakan JSON.
-
-## **5. Namespace**
-
-### **Penjelasan**
-
-Namespace menyediakan ruang nama untuk mengelompokkan fungsi dan deklarasi lain agar nama tidak mudah bertabrakan antar-modul.
-
-Anggota namespace dapat diakses menggunakan operator `::`. Namespace dapat dibuat bersarang. `using namespace` juga tersedia untuk membawa nama dari namespace ke ruang lingkup pemakaian.
-
-### **Kegunaan**
-
-Namespace berguna pada proyek yang memiliki banyak modul dengan nama fungsi atau konstanta yang mungkin sama. Misalnya modul `Inventory`, `Payment`, dan `Configuration` dapat memiliki fungsi dengan nama serupa tanpa berbenturan.
-
-### **Contoh penggunaan: inventaris dan pembayaran**
+**Sintaks:** `namespace Nama { ... }`, lalu akses anggotanya dengan `Nama::anggota`. Namespace boleh bersarang. `using namespace` membawa nama dari namespace ke scope pemakaian.
 
 ```pawn
 namespace Inventory {
@@ -767,54 +614,27 @@ main() {
 }
 ```
 
-### **Perbandingan dengan organisasi library Pawn**
+## 6. Dynamic Slice
 
-Pada proyek Pawn Klasik, programmer umumnya mengelompokkan kode melalui file include, prefix nama fungsi, dan konvensi penamaan. YSI dan library besar lain juga membagi fitur ke modul/include. Cara tersebut membantu organisasi proyek, tetapi pengelompokan file tidak otomatis membentuk namespace pada bahasa.
+Slice adalah daftar yang panjangnya dapat bertambah saat program berjalan. Cocok untuk data yang jumlahnya belum diketahui, seperti daftar transaksi.
 
-Pawn yang Sudah Dimodifikasi menyediakan ruang nama yang dikenali compiler:
+| Sintaks | Fungsi |
+| --- | --- |
+| `new []nama` | Deklarasi slice |
+| `[]{...}` | Slice berisi nilai awal |
+| `make([]T, len)` | Membuat slice dengan panjang tertentu |
+| `make([]T, len, cap)` | Membuat slice dengan panjang dan kapasitas |
+| `append(s, value)` | Menambah elemen |
+| `len(s)` | Panjang: jumlah elemen saat ini |
+| `cap(s)` | Kapasitas: ruang yang sudah disiapkan |
+| `s = reserve(s, min_cap)` | Menyiapkan kapasitas minimum agar tidak sering realokasi |
+| `s = shrink_to_fit(s)` | Menyamakan kapasitas dengan panjang dan membebaskan sisanya |
+| `copy(dst, src)` | Menyalin elemen |
+| `s[start:end]` | Mengambil sub-slice |
 
-```pawn
-Inventory::CalculateRemaining(25, 4);
-Payment::CalculateTax(200000.0);
-```
+Slice dapat menjadi parameter dan nilai kembalian fungsi.
 
-### **Manfaat**
-
-- Mengurangi benturan nama antar-modul.
-- Membuat struktur kode lebih terorganisasi.
-- Mempermudah pemisahan tanggung jawab.
-- Membantu proyek besar mempertahankan konsistensi penamaan.
-- Mengurangi ketergantungan pada nama global.
-
-## **6. Dynamic Slice**
-
-### **Penjelasan**
-
-Slice merupakan tampilan berukuran dinamis terhadap rangkaian elemen. Berbeda dari array berukuran tetap, panjang slice dapat berubah ketika elemen ditambahkan.
-
-Sintaks dan operasi yang terlihat pada implementasi mencakup:
-
-| Sintaks / fungsi       | Kegunaan                                            |
-| ---------------------- | --------------------------------------------------- |
-| `[]`                   | Deklarasi slice                                     |
-| `[]{...}`              | Literal slice                                       |
-| `make([]T, len)`       | Membuat slice dengan panjang tertentu               |
-| `make([]T, len, cap)`  | Membuat slice dengan panjang dan kapasitas tertentu |
-| `append(slice, value)` | Menambahkan elemen                                  |
-| `len(slice)`           | Mengambil panjang                                   |
-| `cap(slice)`           | Mengambil kapasitas                                 |
-| `reserve(slice, min_cap)` | Menjamin kapasitas minimum backing storage (mencegah realokasi berulang) |
-| `shrink_to_fit(slice)` | Mengecilkan kapasitas backing storage agar sesuai `len(slice)` dan membebaskan sisa memori |
-| `copy(dst, src)`       | Menyalin elemen                                     |
-| `slice[start:end]`     | Membuat sub-slice                                   |
-
-Sub-slice pada implementasi yang diperiksa berbagi backing storage dengan slice asal. Perubahan elemen melalui sub-slice dapat terlihat pada slice asal.
-
-### **Kegunaan**
-
-Dynamic slice cocok untuk daftar yang jumlah elemennya tidak diketahui sejak awal, seperti daftar transaksi, hasil pencarian, antrean pekerjaan, atau data yang dikumpulkan selama program berjalan.
-
-### **Contoh penggunaan: daftar transaksi**
+### Menambah elemen
 
 ```pawn
 main() {
@@ -834,7 +654,9 @@ main() {
 }
 ```
 
-### **Contoh penggunaan: kapasitas dan sub-slice**
+### Sub-slice
+
+**Perhatian:** sub-slice berbagi memori dengan slice asal. Mengubah elemen sub-slice juga mengubah slice asal.
 
 ```pawn
 main() {
@@ -854,53 +676,40 @@ main() {
 }
 ```
 
-### **Perbandingan dengan PawnPlus dan YSI**
+## 7. Ownership dan Borrowing
 
-PawnPlus menyediakan koleksi dinamis seperti list, linked list, map, dan iterator. YSI juga menyediakan struktur data seperti `y_iterate`, `y_hashmap`, dan `y_jaggedarray`.
+Ownership menentukan variabel mana yang bertanggung jawab atas sebuah resource (misalnya objek atau JSON). Compiler memeriksa aturannya sebelum program dijalankan. Fitur ini hanya aktif pada kode yang memakai anotasi ownership.
 
-Struktur-struktur tersebut menyelesaikan kebutuhan koleksi dengan API library/plugin. Dynamic Slice Pawn yang Sudah Dimodifikasi menawarkan abstraksi sequence pada sintaks bahasa: programmer dapat memakai `append`, `len`, `cap`, dan slicing `[start:end]` secara langsung.
+| Anotasi atau operasi | Arti |
+| --- | --- |
+| `<owned>` | Pemilik resource |
+| `<borrowed>` | Meminjam resource milik pemilik lain |
+| `<borrowed, const>` | Pinjaman hanya untuk membaca |
+| `<borrowed, mut>` | Pinjaman eksklusif yang boleh mengubah |
+| `&mut value` | Membuat pinjaman yang boleh mengubah |
+| `move(value)` | Memindahkan kepemilikan. Variabel asal tidak boleh dipakai lagi |
+| `clone(value)` | Membuat salinan (hanya untuk `json` dan `string`) |
+| `delete value` | Menghapus resource |
 
-Slice tidak otomatis menggantikan map, linked list, atau seluruh struktur data PawnPlus/YSI. Slice paling tepat dipahami sebagai sequence dinamis dengan backing storage.
+### Aturan scope
 
-### **Manfaat**
+- Variabel lokal `<owned>` non-`static` dibersihkan otomatis saat scope berakhir, dalam urutan terbalik.
+- Variabel `<owned>` global atau `static` tetap hidup sampai di-`delete` atau di-`move()`.
+- Variabel `<borrowed>` terikat pada scope.
 
-- Ukuran koleksi tidak harus ditentukan secara final sejak awal.
-- Elemen dapat ditambahkan melalui `append`.
-- `len` dan `cap` menyediakan informasi panjang dan kapasitas.
-- Sub-slicing memudahkan pemrosesan sebagian data.
-- Slice dapat digunakan sebagai parameter dan nilai kembalian fungsi.
+### Error yang umum
 
-## **7. Ownership, Borrowing, dan Deterministic Destruction**
+Kode error ownership berada pada rentang 300 sampai 325. Contohnya:
 
-### **Penjelasan**
+| Error | Penyebab |
+| --- | --- |
+| `306` | Pinjaman hidup lebih lama daripada pemiliknya |
+| `313` | `<borrowed>` dideklarasikan sebagai global atau `static` |
+| `320` | Fungsi mengembalikan `<borrowed>` |
 
-Ownership menyatakan siapa yang bertanggung jawab atas sebuah resource. Pawn yang Sudah Dimodifikasi menambahkan pemeriksaan ownership pada waktu kompilasi untuk kode modern yang menggunakan anotasi ownership.
+Compiler juga menolak pemakaian setelah `move`, konflik pinjaman `mut`, dan penghapusan resource yang sedang dipinjam.
 
-Mode utama:
-
-- `<owned>`: variabel memiliki resource dan bertanggung jawab atas masa hidupnya.
-- `<borrowed>`: variabel meminjam resource milik owner lain.
-- `<borrowed, const>`: peminjaman untuk akses baca.
-- `<borrowed, mut>`: peminjaman yang mengizinkan perubahan secara eksklusif.
-
-Operasi penting:
-
-- `move(value)` memindahkan kepemilikan. Setelah dipindahkan, variabel sumber tidak boleh digunakan sebagai owner aktif.
-- `clone(value)` membuat salinan resource. Implementasi yang diperiksa mendukung clone untuk `json` dan `string`.
-- `&mut value` membuat mutable borrow.
-- `delete value` menghancurkan resource owned secara eksplisit.
-- **Scope `<owned>` vs `<borrowed>`:**
-  - Variabel lokal non-`static` `<owned>` mendapatkan **cleanup deterministik** (memanggil destructor dan membebaskan memori dalam urutan terbalik) secara otomatis ketika scope berakhir.
-  - Variabel `<owned>` **tidak wajib berada di local scope** — boleh dideklarasikan sebagai variabel **global** maupun **`static`**. Resource global/`static` `<owned>` tidak dihancurkan saat fungsi atau block berakhir, melainkan tetap hidup antar-pemanggilan fungsi sampai di-`delete` atau di-`move()` secara eksplisit.
-  - **Hanya `<borrowed>` yang wajib terikat pada scope:** deklarasi `<borrowed>` sebagai variabel global atau `static` ditolak saat kompilasi (`error 313`), pengembalian `<borrowed>` dari fungsi ditolak (`error 320`), dan borrow tidak boleh melampaui masa hidup pemiliknya (`error 306`).
-
-Compiler memeriksa kondisi seperti penggunaan setelah move, konflik peminjaman mutable, penghapusan resource yang sedang dipinjam, dan reference yang keluar dari scope pemiliknya dengan rentang kode diagnostik khusus ownership (**`error 300..325`**).
-
-### **Kegunaan**
-
-Ownership berguna ketika program mengelola resource dinamis yang memiliki masa hidup dan memerlukan pembersihan. Sistem ini membantu menentukan kapan resource dimiliki, dipinjam, dipindahkan, atau dihancurkan.
-
-### **Contoh penggunaan: pemindahan kepemilikan laporan**
+### Memindahkan kepemilikan
 
 ```pawn
 class Report {
@@ -944,7 +753,7 @@ main() {
 }
 ```
 
-### **Contoh penggunaan: shared dan mutable borrow**
+### Meminjam
 
 ```pawn
 class InventoryItem {
@@ -977,7 +786,7 @@ main() {
 }
 ```
 
-### **Contoh penggunaan: global `<owned>` dan local deterministic cleanup**
+### Global dan lokal
 
 ```pawn
 new g_activeItem: InventoryItem<owned>;                    // Valid: owned global
@@ -1000,38 +809,15 @@ stock ShutdownStore() {
 }
 ```
 
-### **Perbandingan dengan PawnPlus dan pola manual**
+### Batasan
 
-PawnPlus menggunakan garbage collector untuk beberapa jenis objek seperti string, variant, iterator, dan handle. Pendekatan tersebut mengelola reclamation resource saat runtime. Pawn yang Sudah Dimodifikasi mengambil pendekatan berbeda: ownership/borrowing bersifat opt-in dan compiler berusaha menolak pola penggunaan resource yang tidak valid sebelum program dijalankan.
+- Anotasi ownership pada field class belum didukung.
+- `clone()` hanya tersedia untuk `json` dan `string`.
+- Native function yang menerima resource by-reference memerlukan kontrak ownership.
 
-Pada Pawn Klasik, programmer umumnya mengelola lifetime melalui konvensi, fungsi cleanup, atau mekanisme library/plugin. Model tersebut tetap dapat digunakan, tetapi tidak memberikan pemeriksaan ownership compile-time yang sama.
+## 8. Inline function bersarang
 
-### **Manfaat**
-
-- Mengurangi risiko penggunaan resource setelah ownership dipindahkan.
-- Mendeteksi konflik peminjaman sebelum program dijalankan.
-- Membantu mencegah penghapusan resource ketika masih dipinjam.
-- Mengurangi kebutuhan cleanup manual di setiap jalur eksekusi.
-- Cleanup deterministik membuat waktu penghancuran resource lebih dapat diprediksi.
-- Pemeriksaan ownership dilakukan compiler tanpa membutuhkan runtime borrow counter.
-
-### **Catatan**
-
-Ownership bersifat opt-in; kode Pawn Klasik tidak otomatis terkena pemeriksaan ownership. Pada implementasi yang diperiksa, ownership annotation pada field class belum didukung. `clone()` juga belum universal dan hanya didefinisikan untuk `json` dan `string`. Pemanggilan native function yang menerima resource managed by-reference membutuhkan kontrak ownership.
-
-## **8. Nested Inline Function dan Scope Capture**
-
-### **Penjelasan**
-
-Pawn yang Sudah Dimodifikasi mendukung deklarasi `__inline` di dalam fungsi lain. Fungsi inline bersarang dapat mengakses variabel dari scope fungsi induknya (scope capture), termasuk membaca dan mengubah variabel tersebut.
-
-Test fixture yang tersedia juga mencakup nested inline dan rekursi inline.
-
-### **Kegunaan**
-
-Fitur ini berguna untuk membuat helper kecil yang hanya relevan di dalam satu fungsi, tanpa menambahkan fungsi global baru. Scope capture memungkinkan helper bekerja langsung dengan variabel lokal milik fungsi induk.
-
-### **Contoh penggunaan: validasi nilai transaksi**
+`__inline` mendeklarasikan fungsi kecil di dalam fungsi lain. Fungsi ini dapat membaca dan mengubah variabel milik fungsi luarnya (scope capture), sehingga variabel tersebut tidak perlu dikirim sebagai parameter. Nested inline dan rekursi inline juga tercakup dalam file test.
 
 ```pawn
 main() {
@@ -1058,40 +844,16 @@ main() {
 }
 ```
 
-### **Perbandingan dengan YSI y_inline**
+## 9. Diagnostik compiler
 
-YSI menyediakan `y_inline` sebagai pendekatan library/include untuk inline callback dan pengelolaan konteks pemanggilan. Fungsinya beririsan pada kebutuhan membuat helper atau callback lokal, tetapi mekanismenya tidak identik dengan nested function Pawn yang Sudah Dimodifikasi yang memiliki scope capture terhadap variabel fungsi induk.
+Compiler menampilkan pesan error dengan konteks tambahan:
 
-Karena API dan pola pemakaian `y_inline` bergantung pada konteks callback, dokumentasi ini tidak menyajikan sintaks library rekaan sebagai padanan langsung.
+- Nama file dan nomor baris.
+- Catatan (note) yang memberi petunjuk tambahan.
+- Ringkasan jumlah error dan warning, durasi kompilasi, serta status cache.
+- Output JSON untuk editor, IDE, atau pipeline otomatis.
 
-### **Manfaat**
-
-- Helper kecil dapat didefinisikan dekat dengan tempat penggunaannya.
-- Mengurangi fungsi global yang hanya digunakan di satu lokasi.
-- Scope capture mengurangi kebutuhan mengirim banyak parameter.
-- Cocok untuk validasi, kalkulasi, dan transformasi data lokal.
-
-## **9. Modern Compiler Diagnostics**
-
-### **Penjelasan**
-
-Pawn yang Sudah Dimodifikasi memiliki komponen diagnostik untuk menyajikan error dan informasi kompilasi dengan konteks yang lebih kaya.
-
-Dukungan yang terlihat pada source mencakup:
-
-- Source manager untuk informasi file dan baris.
-- Diagnostic note untuk konteks tambahan.
-- Informasi lokasi sumber.
-- Mode diagnostik modern.
-- Mode output JSON.
-- Ringkasan jumlah error dan warning.
-- Informasi durasi kompilasi dan status cache.
-
-### **Kegunaan**
-
-Diagnostik membantu programmer menemukan sumber kesalahan dan memahami alasan compiler menolak kode. Output JSON juga dapat digunakan untuk integrasi dengan editor, IDE, language server, atau pipeline otomatis.
-
-### **Contoh penggunaan: kesalahan tipe**
+Kode berikut menghasilkan error tipe karena `int` diberi `string`:
 
 ```pawn
 stock SetQuantity(quantity: int) {
@@ -1103,11 +865,7 @@ main() {
 }
 ```
 
-Compiler dapat melaporkan bahwa parameter bertipe `int` menerima nilai `string`.
-
-### **Contoh bentuk output terstruktur**
-
-Berikut ilustrasi konseptual informasi diagnostik, bukan jaminan skema JSON final untuk setiap versi compiler.
+Ilustrasi output JSON (bentuk pastinya dapat berbeda antarversi):
 
 ```json
 {
@@ -1119,31 +877,9 @@ Berikut ilustrasi konseptual informasi diagnostik, bukan jaminan skema JSON fina
 }
 ```
 
-### **Perbandingan dengan tooling Pawn**
+## 10. Compiler cache
 
-Compiler Pawn Klasik sudah memiliki sistem error dan warning. Editor atau tool eksternal dapat mengonsumsi output compiler untuk membantu navigasi error. Pawn yang Sudah Dimodifikasi memperluas sisi compiler dengan informasi source, notes, format diagnostik modern/JSON, serta ringkasan build dan cache. Ini merupakan kemampuan toolchain, bukan fungsi runtime yang dipanggil dari script.
-
-### **Manfaat**
-
-- Mempercepat proses debugging.
-- Membantu pengguna memahami lokasi dan jenis kesalahan.
-- Memungkinkan integrasi dengan tooling eksternal melalui output terstruktur.
-- Ringkasan kompilasi memudahkan pemantauan proses build.
-- Diagnostic note dapat memberikan konteks tambahan untuk suatu masalah.
-
-## **10. Compiler Cache dan Precompiled State**
-
-### **Penjelasan**
-
-Pawn yang Sudah Dimodifikasi menyediakan mekanisme cache compiler melalui `#pragma cache_point`. Source implementasi menunjukkan penyimpanan snapshot state compiler dan aliran hasil preprocessing ke direktori `.pawn-cache/` dalam file `.pch`.
-
-State yang diserialisasi mencakup sejumlah struktur internal compiler, seperti tabel simbol global, substitution, alias, tag, library, state/automaton, debug string, literal queue, scalar, dan stream hasil preprocessing.
-
-### **Kegunaan**
-
-Cache dapat membantu mengurangi pekerjaan kompilasi ulang pada bagian proyek yang tidak berubah, terutama proyek dengan proses preprocessing dan deklarasi yang besar.
-
-### **Contoh penggunaan**
+`#pragma cache_point` menandai titik tempat compiler menyimpan hasil kerjanya ke file `.pch` di folder `.pawn-cache/`. Data yang disimpan mencakup tabel simbol, tag, library, dan hasil preprocessing.
 
 ```pawn
 #include <console>
@@ -1162,35 +898,25 @@ main() {
 }
 ```
 
-`#pragma cache_point` menandai titik yang dapat digunakan compiler untuk menyimpan state. Efektivitas cache bergantung pada mekanisme invalidasi dan perubahan input; pragma ini bukan jaminan bahwa setiap build berikutnya pasti lebih cepat.
+Cache dapat mempercepat kompilasi proyek besar yang bagian awalnya jarang berubah. Kecepatan ini tidak dijamin, karena cache dibuat ulang jika input berubah.
 
-### **Perbandingan dengan tooling build**
+## 11. Baca dan tulis file
 
-Library Pawn biasanya berfokus pada kemampuan yang digunakan oleh script saat runtime. Compiler cache berada pada sisi toolchain, sehingga tidak memiliki padanan langsung berupa fungsi include yang dipanggil oleh program Pawn. Build system eksternal dapat meng-cache artefak atau hasil build, tetapi itu berbeda dari snapshot state internal compiler Pawn yang Sudah Dimodifikasi.
+`readFile` dan `writeFile` tersedia tanpa `#include <file>` atau plugin.
 
-### **Manfaat**
+| Fungsi | Hasil |
+| --- | --- |
+| `readFile(path)` | Seluruh isi file sebagai `string`; `""` jika file tidak ditemukan |
+| `writeFile(path, content)` | `true` jika berhasil, `false` jika file gagal dibuka |
 
-- Berpotensi mengurangi pekerjaan compiler yang berulang.
-- Berguna pada proyek besar dengan bagian preprocessing yang stabil.
-- Menyediakan fondasi untuk incremental compilation.
-- Status cache dapat ditampilkan dalam ringkasan diagnostik atau build.
+`writeFile` menerima `string`, array karakter, `int`, `float`, `bool`, dan `json` (diubah otomatis menjadi teks).
 
-## **11. Built-in File I/O (`readFile` dan `writeFile`)**
+Hasil `readFile` mengikuti tipe tujuannya:
 
-### **Penjelasan**
+- Tujuan bertipe `json` (variabel, nilai kembalian, atau parameter): file di-parse otomatis. File JSON menjadi object atau array. File `.env` menjadi object, sehingga bisa diakses dengan `env.PORT` atau `env["DB_HOST"]`.
+- Tujuan bertipe `string` atau `any`: isi file dibiarkan sebagai teks mentah.
 
-Pawn yang Sudah Dimodifikasi menyediakan operasi baca/tulis file bawaan bahasa melalui `readFile(path)` dan `writeFile(path, content)` tanpa perlu `#include <file>` atau library/plugin eksternal.
-
-- **`readFile(path)`** membaca seluruh isi file menjadi `string` dinamis (mengembalikan `""` jika file tidak ditemukan).
-  - **Auto-parse JSON & `.env` menjadi object:** jika hasil `readFile(...)` langsung disimpan ke variabel bertipe `json` (termasuk `json<owned>`), dikembalikan dari fungsi bertipe `: json`, atau dikirim ke parameter `: json`, compiler otomatis mem-parse isi file:
-    - File JSON (`{...}` / `[...]`) di-parse menjadi object/array `json`.
-    - File `.env` (`KEY=VALUE`, mendukung komentar `#`, prefix `export `, string kutip `"..."`/`'...'`, serta nilai `int`, `float`, `bool`, `null`) otomatis di-parse menjadi object `json` sehingga bisa diakses langsung via dot operator (`env.PORT`, `env.APP_ENV`, `env["DB_HOST"]`).
-  - **Teks bebas (`.txt`, `.ini`, `.csv`, atau `.env` mentah):** jika disimpan ke `string` atau `any`, hasil tetap berupa string mentah apa adanya.
-- **`writeFile(path, content)`** menulis konten ke file dan mengembalikan `bool` (`true` jika berhasil, `false` jika gagal membuka file):
-  - Menerima `json` (otomatis di-serialize melalui `json_stringify`), `string`, string literal / array karakter, maupun nilai primitif (`int`, `float`, `bool`).
-- Di balik layar, runtime compiler memanfaatkan native standar AMX/SA-MP (`fopen`, `fread`, `fwrite`, `fclose`) melalui alias internal agar 100% kompatibel dengan SA-MP, open.mp, maupun AMX standar tanpa bentrok simbol dengan `<file>` / `<a_samp>`.
-
-### **Contoh penggunaan: JSON, `.env`, dan `.txt`**
+Parser `.env` mendukung komentar `#`, awalan `export`, string berkutip, serta nilai `int`, `float`, `bool`, dan `null`.
 
 ```pawn
 main() {
@@ -1224,43 +950,38 @@ main() {
 }
 ```
 
-### **Manfaat**
+Di balik layar, fitur ini memakai `fopen`, `fread`, `fwrite`, dan `fclose` standar AMX/SA-MP melalui alias internal, sehingga nama simbolnya tidak bentrok dengan `<file>` atau `<a_samp>`.
 
-- Tidak bergantung pada library/plugin eksternal atau boilerplate `fopen`/`fread`/`fclose` manual.
-- Bekerja langsung untuk file `.json`, `.env`, `.txt`, `.cfg`, dan format teks lainnya.
-- Terintegrasi langsung dengan tipe `json`, `string`, `any`, dan `<owned>`.
+## 12. Async, Await, dan Task
 
-## **12. Async / Await dan Tipe `Task`**
+Fungsi `async` mengembalikan `Task`, yaitu "janji" bahwa hasilnya akan tersedia. `await` mengambil hasil tersebut.
 
-### **Penjelasan**
+**Penting:** kemampuan menjeda dan menjalankan beberapa pekerjaan secara bergantian hanya ada pada build `-V+` di `amxrun` atau `pawnruns`. Pada build default, kode tetap berjalan tetapi secara berurutan. Lihat [Target runtime](#13-target-runtime--v).
 
-Pawn yang Sudah Dimodifikasi mendukung modifier `async`, operator prefix `await`, tipe strict `Task`, serta **`delay(ms)`** dengan **VM-level stackful coroutine scheduler dan event loop** (pada `amxrun` dan `pawnruns`) tanpa menambah opcode VM baru (tetap kompatibel dengan AMX File Version 8).
+### Aturan
 
-- **Fungsi & method `async`:** modifier `async` dapat ditempatkan pada fungsi biasa (`async FetchSubtotal(id: int): int`), `async stock`, `async public`, `async static`, `async forward`, maupun method di dalam `class`.
-  - Memanggil fungsi `async` menjalankan coroutine pada stack terisolasi di VM (`__vm_async_spawn`) dan langsung mengembalikan handle `Task` yang menyimpan metadata tipe dalamnya (*inner type*).
-  - Jika fungsi `async` menemui `await` pada `Task` yang masih *pending* (mis. `await delay(100)`), VM otomatis men-**suspend** stack & register coroutine tersebut, mengembalikan `Task` berstatus *pending* ke pemanggil agar coroutine lain dapat berjalan bersamaan (*concurrent*), lalu men-**resume** tepat di instruksi setelah `await` ketika hasilnya siap.
-- **Operator `await <expr>`:** membongkar nilai hasil dari `Task` sekaligus memulihkan tipe strict aslinya (`int`, `float`, `bool`, `string`, `json`, `Class`, atau `any`).
-  - Jika `Task` masih *pending*, coroutine pemanggil di-suspend dan dijadwalkan ulang oleh event loop VM begitu `Task` selesai.
-  - Lupa memakai `await` ketika meng-assign hasil fungsi `async` ke variabel bertipe strict (misalnya `new total: int = FetchSubtotal(5);`) langsung ditolak saat kompilasi dengan `error 094: type mismatch: expected "int", but found "Task"`.
-  - `await` memiliki prioritas unary prefix sehingga dapat dirangkai langsung dalam ekspresi seperti `await FetchSubtotal(1) + await FetchSubtotal(2)`.
-- **Kontekstual (aman untuk kode lama):** `async`, `await`, dan `delay` diperlakukan sebagai keyword kontekstual; kode Pawn Klasik yang mendefinisikan variabel atau fungsi dengan nama tersebut tetap valid. Script yang tidak menggunakan `async`/`await`/`Task`/`delay` tidak menyertakan native async sehingga tetap 100% kompatibel dengan host AMX standar.
+- `async` dapat dipakai pada fungsi biasa, `stock`, `public`, `static`, `forward`, dan method class.
+- `await` memulihkan tipe asli hasil (`int`, `float`, `bool`, `string`, `json`, class, atau `any`).
+- Pada `-V+`, `await` pada `Task` yang belum selesai menjeda fungsi tersebut. Fungsi lain dapat berjalan, lalu eksekusi dilanjutkan setelah hasil siap.
+- Lupa menulis `await` menghasilkan `error 094`, contohnya `new total: int = FetchSubtotal(5);`.
+- `async`, `await`, dan `delay` adalah kata kunci kontekstual. Kode lama yang memakai nama itu untuk variabel atau fungsi tetap valid.
 
-### **Helper Built-in `Task` & Timer**
+### Fungsi bawaan
 
-| Fungsi                  | Return   | Kegunaan                                                                 |
-| ----------------------- | -------- | ------------------------------------------------------------------------ |
-| `delay(ms)`             | `Task`   | Membuat `Task` yang selesai setelah `ms` milidetik (non-blocking)        |
-| `readFileAsync(path)`   | `Task`   | Membaca file di background thread OS tanpa memblokir event loop (`string`) |
-| `writeFileAsync(path, content)` | `Task` | Menulis file di background thread OS (`bool`, auto-stringify untuk `json`) |
-| `task_new()`            | `Task`   | Membuat `Task` baru berstatus *pending* (mis. untuk diselesaikan nanti)  |
-| `task_resolved(val)`    | `Task`   | Membuat `Task` yang langsung berstatus *resolved* dengan nilai `val`     |
-| `task_resolve(t, val)`  | `bool`   | Menyelesaikan `Task` *pending* dengan `val` dan membangunkan waiter-nya  |
-| `task_reject(t, msg)`   | `bool`   | Menolak `Task` *pending* dengan pesan error `string`                     |
-| `task_is_done(t)`       | `bool`   | Mengembalikan `true` jika `Task` sudah *resolved* atau *rejected*        |
-| `task_is_ok(t)`         | `bool`   | Mengembalikan `true` hanya jika `Task` berstatus *resolved*              |
-| `task_error(t)`         | `string` | Mengambil pesan error `string` dari `Task` yang ditolak                  |
+| Fungsi | Return | Kegunaan |
+| --- | --- | --- |
+| `delay(ms)` | `Task` | Selesai setelah `ms` milidetik |
+| `readFileAsync(path)` | `Task` | Membaca file di thread terpisah |
+| `writeFileAsync(path, content)` | `Task` | Menulis file di thread terpisah |
+| `task_new()` | `Task` | Membuat `Task` yang belum selesai (pending) |
+| `task_resolved(val)` | `Task` | Membuat `Task` yang langsung selesai |
+| `task_resolve(t, val)` | `bool` | Menyelesaikan `Task` dengan nilai |
+| `task_reject(t, msg)` | `bool` | Menggagalkan `Task` dengan pesan error |
+| `task_is_done(t)` | `bool` | Sudah selesai atau gagal |
+| `task_is_ok(t)` | `bool` | Selesai tanpa gagal |
+| `task_error(t)` | `string` | Pesan error dari `Task` yang gagal |
 
-### **Contoh penggunaan: ringkasan transaksi dan deferred task**
+### Contoh dasar
 
 ```pawn
 class InvoiceService {
@@ -1321,7 +1042,9 @@ main() {
 }
 ```
 
-### **Contoh penggunaan: eksekusi concurrent dan integrasi `SetTimer`**
+### Beberapa pekerjaan sekaligus dan `SetTimer`
+
+Pada `amxrun`, callback `SetTimer` dapat memanggil `task_resolve` untuk melanjutkan fungsi yang sedang menunggu.
 
 ```pawn
 async Worker(id: int, waitMs: int): int {
@@ -1353,26 +1076,20 @@ main() {
 }
 ```
 
-### **Catatan desain**
+### Cara kerja internal
 
-Suspend/resume coroutine bekerja pada VM yang mengaktifkan modul `amxasync` (`amxrun` dan `pawnruns`) dengan mekanisme snapshot stack/register AMX (`AMX_ERR_SLEEP` + `AMX_EXEC_CONT` + `AMX_EXEC_ADDR`) dan event loop kooperatif. Pada `amxrun`, event loop `amx_AsyncRun` disatukan dengan `SetTimer` / `SetTimerEx` (`compat_tick_timers`) sehingga callback timer dapat langsung memanggil `task_resolve` untuk membangunkan coroutine yang tersuspend. Seluruh variabel lokal, pointer `this`, loop, maupun nested call tetap utuh selama coroutine di-suspend. Script yang tidak menggunakan fitur `async`/`await`/`Task`/`delay` tidak menyertakan native `__vm_*` sehingga tetap berjalan normal di host AMX standar tanpa perubahan.
+Modul `amxasync` menyimpan stack dan register saat fungsi dijeda, lalu memulihkannya (`AMX_ERR_SLEEP`, `AMX_EXEC_CONT`, `AMX_EXEC_ADDR`). Variabel lokal, `this`, loop, dan pemanggilan bersarang tetap utuh. Tidak ada opcode baru, sehingga format AMX tetap versi 8.
 
-### **Manfaat**
+## 13. Target runtime (-V)
 
-- Menandai kontrak operasi asinkron secara eksplisit pada level tipe (`Task`).
-- Mencegah kelalaian lupa `await` saat kompilasi (`error 094`).
-- Tetap 100% kompatibel dengan VM AMX standar tanpa perlu plugin atau perubahan opcode.
+Opsi `-V` menentukan di mana file `.amx` akan dijalankan.
 
-### **Dual-Target Kompilasi: Zero-Plugin (`-V-`, Default) vs VM-Native (`-V+`)**
+| Opsi | Berjalan di | Cara kerja |
+| --- | --- | --- |
+| `-V-` (default) | `omp-server`, `samp-server`, `amxrun`, `pawnruns` | Semua runtime tambahan ditulis sebagai kode Pawn di dalam `.amx`. Tidak perlu plugin |
+| `-V+` | `amxrun`, `pawnruns` | Memakai native khusus (`__rt_*`, `__str_*`, `__slice_*`, `__json_*`, `__oop_*`, `__vm_*`). File lebih kecil dan lebih cepat |
 
-Agar hasil kompilasi `.amx` dapat langsung dijalankan di **`omp-server`** dan **`samp-server`** standar **tanpa plugin tambahan** sekaligus tetap mendukung akselerasi VM C penuh di **`amxrun`** / **`pawnruns`**, `pawncc` menyediakan opsi target runtime `-V`:
-
-| Mode CLI | Status | Target Host | Native Kustom | Perilaku Runtime |
-| --- | --- | --- | --- | --- |
-| **`-V-`** (tanpa flag) | **Default** | `omp-server`, `samp-server`, `amxrun`, `pawnruns` | **0 native kustom** (hanya native standar AMX/SA-MP) | Seluruh runtime (`string`, `slice`, `json`/`.env`, OOP `virtual`/`interface`, `Task`/`async`/`await`, `readFile`/`writeFile`) di-emit sebagai bytecode **pure-Pawn** self-contained. Tidak memerlukan plugin apa pun di server. |
-| **`-V+`** | Opt-in | `amxrun`, `pawnruns` | `__rt_*`, `__str_*`, `__slice_*`, `__json_*`, `__oop_*`, `__vm_*` | Mengaktifkan seluruh 5 peningkatan VM C native (VMHeap `malloc`/`free`, C JSON engine, C string/slice, stackful coroutine + `delay(ms)` + background-thread async file I/O, O(1) VTable) untuk ukuran `.amx` jauh lebih kecil dan performa maksimal. |
-
-Contoh pemakaian:
+Jika ragu, pakai default.
 
 ```bash
 # 1. Default (-V-): langsung jalan di omp-server / samp-server tanpa plugin
@@ -1383,43 +1100,161 @@ pawncc -V+ -O1 script.pwn
 amxrun script.amx
 ```
 
-> **Catatan:** Pada mode default (`-V-`), sintaks `async`/`await`, `Task`, `delay(ms)`, `readFileAsync`, dan `writeFileAsync` tetap terkompilasi dan berjalan tanpa error native yang belum terdaftar di `omp-server`/`samp-server`, tetapi eksekusinya berjalan secara sinkron (*eager*) karena VM standar SA-MP/open.mp tidak memiliki scheduler coroutine. Untuk konkurensi coroutine non-blocking penuh, gunakan `-V+` bersama `amxrun` atau `pawnruns`.
+### Bagian yang dijalankan VM pada `-V+`
 
-> **Peringatan Troubleshooting (`Function not registered: __vm_*` / `__json_*` di `omp-server` atau `samp-server`):**
-> Jika server masih melaporkan error native tidak terdaftar padahal Anda tidak memakai flag `-V+`, periksa hal berikut:
-> 1. **Pastikan `pawncc.exe` dan `pawnc.dll` yang dipakai benar-benar versi terbaru** (salin keduanya bersamaan — jangan hanya `pawncc.exe` saja).
-> 2. **Periksa `PATH` sistem dan `.vscode/tasks.json`:** perintah `"command": "pawncc"` tanpa path di `tasks.json` dapat diam-diam mengeksekusi binary `pawncc.exe` lama dari folder server lain yang terdaftar di Windows `PATH` (cek dengan `where.exe pawncc`). Gunakan path eksplisit seperti `"command": "${workspaceFolder}/qawno/pawncc.exe"` agar build selalu memakai compiler milik proyek tersebut.
-> 3. **Recompile ulang file `.amx`** setelah memperbarui binary compiler (hapus `.pawn-cache/` jika menggunakan `#pragma cache_point`).
+| Komponen | Perubahan |
+| --- | --- |
+| Heap (`amxrt.c`, `amx.c`) | Array statis `__rt_heap[65536]` (sekitar 256 KB) diganti heap C. Maksimal 16.383 blok aktif, 128 KB per blok |
+| JSON dan `.env` (`amxjson.c`) | Parser, serializer, clone, dan destroy berjalan dalam C |
+| `string` dan slice (`amxrt.c`) | Operasi memori C dengan pemeriksaan batas (`AMX_ERR_BOUNDS`) |
+| Async (`amxasync.c`, `compat.c`) | Satu event loop untuk `await`, `delay`, `SetTimer`, dan operasi file |
+| Method `virtual` | Pencarian lewat tabel (vtable) dengan waktu konstan, menggantikan rantai `if/else` |
 
-### **Arsitektur 5 Peningkatan Level VM (`amxrun` & `pawnruns`)**
+### Pemecahan masalah: `Function not registered`
 
-Seluruh 5 subsistem runtime modern kini berjalan langsung di level VM C (`amx.c`, `amxrt.c`, `amxjson.c`, `amxasync.c`) sambil tetap mempertahankan format file AMX v8:
+Gejala: `omp-server` atau `samp-server` melaporkan native `__vm_*` atau `__json_*` tidak terdaftar, padahal Anda tidak memakai `-V+`.
 
-1. **Dynamic VMHeap Allocator & Real `<owned>` Cleanup (`amxrt.c` + `amx.c`):** menggantikan array statis `__rt_heap[65536]` (~256 KB DATA) dengan blok heap C asli (`calloc`/`free` + *O(1) free-list*) yang diterjemahkan transparan pada `amx_GetAddr`, `OP_LOAD_I`, `OP_STOR_I`, dan `OP_LIDX` (`AMX_VMHEAP_TAG = 0x80000000`, hingga 16.383 blok aktif x 128 KB/blok). Destructor `<owned>` langsung membebaskan RAM host.
-2. **Native C JSON & `.env` Engine (`amxjson.c`):** parser, serializer, clone, destroy, dan `.env` parser berjalan di C native dengan `malloc`/`realloc`/`free` serta *lazy hydration* otomatis untuk global JSON literal.
-3. **Native C Dynamic `string` & `slice` (`amxrt.c`):** operasi concat, substring, compare, append, copy, dan clone memakai `memcpy`/`memcmp`/`memmove` C langsung dengan *bounds check* VM (`AMX_ERR_BOUNDS`).
-4. **Unified Event Loop + Background-Thread Async File I/O (`amxasync.c` + `compat.c`):** `amx_AsyncRun` menyatukan coroutine `async/await`, `delay(ms)`, `SetTimer`/`SetTimerEx`, dan operasi file non-blocking `readFileAsync`/`writeFileAsync` berbasis OS thread (`CreateThread`/`pthread_create`).
-5. **OOP O(1) Virtual Method Table (`__vm_vtable_set` / `__vm_vtable_call`):** dispatch `virtual`/`override`/`interface` tidak lagi men-generate rantai percabangan `if/else` di setiap call site, melainkan lookup tabel vtable O(1) di VM.
+1. Pastikan `pawncc.exe` **dan** `pawnc.dll` sama-sama versi terbaru.
+2. Periksa compiler mana yang dipakai dengan `where.exe pawncc`. `PATH` atau `.vscode/tasks.json` bisa mengarah ke versi lama. Gunakan path lengkap, misalnya `${workspaceFolder}/qawno/pawncc.exe`.
+3. Kompilasi ulang file `.amx`. Hapus `.pawn-cache/` jika memakai `#pragma cache_point`.
 
-### **Bukti Performa dan Benchmark VM (`amxrun` Release, `-O1`)**
+## 14. Optimasi dan laporan ukuran
 
-Pengukuran berikut dijalankan langsung menggunakan `pawncc.exe -O1` dan `amxrun.exe -v` (Windows 11 64-bit, Intel Core i7-11800H):
+| Opsi | Fungsi |
+| --- | --- |
+| `-O1`, `-O2` | Mengaktifkan optimasi |
+| `-Os` | Mengutamakan ukuran file kecil. Simbol debug dihapus; pemeriksaan batas array dan `assert` tetap ada |
+| `--size-report[=N\|all]` | Menampilkan ukuran tiap segmen, statistik optimasi, dan fungsi terbesar (default 15) |
 
-| Skenario Pengujian | Sebelum (Pure-Pawn / Sekuensial) | Sesudah (Full VM-Native) | Peningkatan |
-| --- | --- | --- | --- |
-| Segmen kode `json_basic.amx` (`-O1`) | `39,152 B` | **`10,364 B`** | **-73,5% ukuran kode** |
-| Segmen DATA `json_basic.amx` (`-O1`) | `265,424 B` | **`2,968 B`** | **-98,9% ukuran DATA** |
-| Total memori AMX (`stp`) `json_basic.amx` | `321,080 B` | **`30,472 B`** | **-90,5% footprint RAM** |
-| Waktu eksekusi `json_basic.amx` (`amxrun -v`) | `0.006 s` | **`0.001 s`** | **~6x lebih cepat** |
-| 50.000 iterasi `json_stringify` -> `string<owned>` (4,05 juta char) | Gagal (habis `__rt_heap` di ~700 iter) | **`125 ms`** (~400.000/dtk) | **Zero-leak & bebas batas statis** |
-| 50.000 iterasi `string` concat + `==` + `<owned>` free | Gagal (habis `__rt_heap`) | **`31 ms`** (~1,61 juta/dtk) | **C `memcpy`/`memcmp` native** |
-| 10.000 `append` pada `[]int` slice (`len=10000`) | Loop P-Code per sel | **`< 1 ms`** (`0 ms`) | **Pertumbuhan dinamis C native** |
-| 100.000 panggilan interface `virtual` (O(1) VTable) | Rantai branch `if/else` | **`16 ms`** (~6,25 juta call/dtk) | **O(1) dispatch konstan** |
-| 5 worker `async` x `100 ms` + `writeFileAsync` & `readFileAsync` | `> 500 ms` (sekuensial + blocking I/O) | **`125 ms`** (`sum=150`) | **~4x lebih cepat (concurrent + non-blocking I/O)** |
-| Unified Event Loop (`SetTimer` 40 ms + `await task_new()`) | Terpisah | **`58 ms`** (`val=777`) | **Wakeup instan dari timer** |
-| Suite regresi `ctest -C Release` | 56/56 lulus | **58/58 lulus** (`11,68 s`) | **100% lulus, 0 regresi** |
+```bash
+# Menampilkan laporan ukuran AMX & penghematan optimasi (top 10 fungsi)
+pawncc -O1 --size-report=10 gamemodes/index.pwn
 
-Cuplikan benchmark yang digunakan untuk menghasilkan angka di atas:
+# Mengompilasi dengan mode optimasi ukuran AMX (-Os)
+pawncc -Os gamemodes/index.pwn
+```
+
+### Yang dilakukan optimizer
+
+- **Hapus kode mati:** fungsi yang tidak pernah terjangkau dibuang, termasuk yang saling memanggil. `public`, `native`, `main`, `@entry`, dan fungsi yang dirujuk tetap disimpan.
+- **Hitung konstanta:** operasi seperti `x*1` atau `x+0` disederhanakan, dan cabang yang tidak mungkin dijalankan dibuang. Efek samping ekspresi tetap dijalankan.
+- **Rapikan alur program:** lompatan berlebih dan kode setelah `return` atau `break` dihapus (`warning 225` tetap muncul).
+- **Devirtualisasi:** method `virtual` dipanggil langsung jika tipe objek sudah pasti saat kompilasi.
+- **Cleanup ownership:** instruksi pembersihan yang tidak diperlukan dikurangi.
+
+## Kompatibilitas dengan Pawn Klasik
+
+Proyek lama tidak perlu ditulis ulang. Kedua gaya dapat dipakai berdampingan sesuai dukungan masing-masing fitur.
+
+Gaya klasik:
+
+```pawn
+new counter = 0;
+
+stock AddLegacy(a, b) {
+    return a + b;
+}
+```
+
+Gaya dengan tipe:
+
+```pawn
+new counter: int = 0;
+
+stock AddModern(a: int, b: int): int {
+    return a + b;
+}
+```
+
+## Perbandingan dengan library
+
+| Kebutuhan | Library yang ada | Di compiler ini |
+| --- | --- | --- |
+| Tipe dan string dinamis | PawnPlus menyediakan tipe saat runtime | Tipe diperiksa saat kompilasi |
+| Struktur data berobjek | PawnPlus menyediakan reflection dan dynamic structures | `class` dengan pemeriksaan member |
+| JSON | [pawn-json](https://github.com/Southclaws/pawn-json) memakai node dan pemanggilan fungsi | Literal dan operator titik |
+| Pengelompokan kode | Include dan awalan nama, termasuk pada YSI | `namespace` |
+| Koleksi dinamis | PawnPlus (list, map), YSI (`y_iterate`, `y_hashmap`) | Slice. Tidak menggantikan map atau linked list |
+| Pembersihan memori | Garbage collector PawnPlus untuk tipe tertentu | Ownership, diperiksa saat kompilasi |
+| Fungsi lokal | `y_inline` dari YSI untuk callback | `__inline` dengan scope capture; mekanismenya berbeda |
+
+API dan ABI library tersebut tidak sama dengan fitur di sini.
+
+Contoh membaca data dengan `pawn-json`:
+
+```pawn
+// Pola library pawn-json:
+new Node:customer;
+new name[64];
+
+JSON_GetObject(order, "customer", customer);
+JSON_GetString(customer, "name", name);
+```
+
+Padanannya:
+
+```pawn
+// Pola Pawn yang Sudah Dimodifikasi:
+new name: string = order.customer.name;
+```
+
+Contoh membangun data dengan `pawn-json`:
+
+```pawn
+// Pola library pawn-json:
+new Node:order = JSON_Object(
+    "customer",
+    JSON_Object(
+        "name", JSON_String("Nadia")
+    ),
+    "total",
+    JSON_Int(350000)
+);
+
+new Node:customer;
+new customerName[64];
+
+JSON_GetObject(order, "customer", customer);
+JSON_GetString(customer, "name", customerName);
+```
+
+Padanannya:
+
+```pawn
+// Pola Pawn yang Sudah Dimodifikasi:
+new order: json = {
+    customer: {
+        name: "Nadia"
+    },
+    total: 350000
+};
+
+new customerName: string = order.customer.name;
+```
+
+## Lampiran: hasil benchmark
+
+Angka berikut berasal dari dokumentasi proyek dan belum diuji ulang dalam penyusunan dokumen ini.
+
+### Runtime VM
+
+Lingkungan: `pawncc -O1`, `amxrun -v`, Windows 11 64-bit, Intel Core i7-11800H.
+
+| Pengujian | Sebelum | Sesudah (VM native) |
+| --- | --- | --- |
+| Segmen kode `json_basic.amx` | 39,152 B | 10,364 B (-73,5%) |
+| Segmen DATA `json_basic.amx` | 265,424 B | 2,968 B (-98,9%) |
+| Total memori `json_basic.amx` | 321,080 B | 30,472 B (-90,5%) |
+| Waktu eksekusi `json_basic.amx` | 0.006 s | 0.001 s |
+| 50.000 `json_stringify` (4,05 juta karakter) | Gagal di sekitar iterasi 700 | 125 ms |
+| 50.000 concat, `==`, dan free string | Gagal (heap habis) | 31 ms |
+| 10.000 `append` pada `[]int` | Loop per cell | < 1 ms |
+| 100.000 panggilan interface `virtual` | Rantai `if/else` | 16 ms |
+| 5 worker x 100 ms dan file async | > 500 ms | 125 ms |
+| `SetTimer` 40 ms dengan `await` | Terpisah | 58 ms |
+| Test `ctest -C Release` | 56/56 lulus | 58/58 lulus (11,68 s) |
+
+Sebagian kode pengujian:
 
 ```pawn
 async Worker(id: int, ms: int): int {
@@ -1454,132 +1289,25 @@ main() {
 }
 ```
 
-## **13. Optimasi Compiler, Size Mode (`-Os`), dan Laporan AMX (`--size-report`)**
+### Optimasi compiler
 
-### **Ringkasan Pass Optimasi**
+| Workload | Baseline | Sesudah `-O1` | Sesudah `-Os` |
+| --- | ---: | ---: | ---: |
+| `ownership_basic` (`-d0`, baseline `-O1`) | 75,564 B | 70,345 B | 70,595 B |
+| `json_basic` (`-d0`, baseline `-O1`) | 77,532 B | 76,266 B | 76,246 B |
+| `const_prop_fold` (`-d0`, baseline `-O0`) | 421 B | 295 B | 292 B |
+| `cfg_opt` (`-d0`, baseline `-O0`) | 350 B | 301 B | 298 B |
+| Gamemode besar (baseline `-O1`, sesudah `-d1 -O1`) | 12,478,811 B | 12,478,811 B | 12,470,326 B |
+| 200.000 panggilan OOP (baseline `-O0`) | 31 ms | 15 ms | 15 ms |
 
-Compiler menyediakan serangkaian pass optimasi yang aktif pada `-O1`, `-O2`, dan `-Os` dengan tetap mempertahankan semantik bahasa, kompatibilitas gamemode lama, serta jaminan *ownership*:
+Kompilasi gamemode besar memakan 6,73 s, atau 68 ms saat cache terpakai.
 
-1. **AMX Size & Optimization Report (`--size-report[=N|all]`):**
-   - Menampilkan ukuran file `.amx` aktual di disk, rincian segmen (Header & tabel, Code, Data, Debug info), jumlah instruksi P-Code yang dihasilkan, perbandingan ukuran kode sebelum vs. sesudah optimasi, statistik per pass (peephole, CFG, DCE, constant folding, OOP devirtualization, ownership elision), serta daftar fungsi terbesar (default top 15, atau `--size-report=all`).
-2. **Function-Level Dead Code Elimination (Reachability-Based Cycle DCE):**
-   - Memperluas `reduce_referrers()` dengan analisis jangkauan *call graph* berbasis root secara konservatif untuk menghapus fungsi *self-recursive* maupun *mutually recursive* yang tidak pernah dapat dijangkau (termasuk helper runtime JSON/env siklik yang tidak dipakai).
-   - Secara konservatif mempertahankan `public`, `native`, `main`, `@entry`, referensi global (`__addressof`), dan fungsi yang ditandai `uREAD` di luar pemanggilan langsung.
-3. **Constant Propagation, Algebraic Folding & Constant Branch Elimination:**
-   - Mempropagasikan inisialisasi konstanta skalar `new const` pada ekspresi rvalue tanpa mengganggu lvalue/`const &ref`.
-   - Menyederhanakan identitas aljabar (`x+0`, `x-0`, `x*1`, `x/1`, `x|0`, `x^0`, `x&-1`, `x<<0`, `x>>0`, `x>>>0`), *zero-collapsing* (`x*0`, `x&0` sambil tetap mengeksekusi *side effect* `x`), negasi (`x*-1`, `x/-1`), serta *strength reduction* ke `shl.c.pri` / `shr.c.pri`.
-   - Menghilangkan cabang mati pada `if (const)` dan `while (0)` ketika fungsi tidak memakai `goto`.
-4. **Control Flow Optimization & Branch Threading:**
-   - Menghapus statement tidak terjangkau setelah `return`/`break`/`continue`/loop tak-terbatas di dalam blok (tetap melaporkan `warning 225`), lompatan `jump` redundan setelah `break`/`continue` pada `if/else`, serta `modstk` mati.
-   - Melakukan *jump-to-jump branch threading* pada assembler (`sc6.c`) secara *address-preserving* sehingga alamat fungsi dan debug info tetap akurat.
-   - Menambahkan aturan peephole penyederhanaan cabang ternegasi (`not` + `jzer`/`jnz` -> `jnz`/`jzer`) saat hasil ekspresi tidak dipakai lagi.
-5. **Size Optimization Mode (`-Os`):**
-   - Mengaktifkan instruksi makro peephole penuh (`sOPTIMIZE_DEFAULT`), *compact encoding* AMX (`sc_compress`), dan menghapus tabel simbol debug (`~sSYMBOLIC`) sambil tetap mempertahankan pengecekan batas array & `assert` (`sCHKBOUNDS`).
-6. **OOP Devirtualization:**
-   - Mengonversi pemanggilan method `virtual`/`override`/`interface` menjadi pemanggilan langsung (`call`) ketika tipe konkret penerima terbukti pada waktu kompilasi (ekspresi `new Class(...)`, variabel lokal `<owned>`/`const`, atau lokal non-loop tanpa reassign).
-   - Mempertahankan *dynamic dispatch* penuh untuk parameter polimorfik, variabel yang di-reassign, dan variabel mutabel di dalam loop.
-7. **Ownership & Cleanup Optimization:**
-   - Menghilangkan `push.pri`/`pop.pri` yang tidak perlu pada pembersihan scope keluar blok (`level >= 0`) sambil tetap mempertahankannya pada jalur `return`.
-   - Melakukan devirtualisasi destructor class `<owned>` ketika tipe konkretnya diketahui (atau melewati dispatch destructor jika subclass tidak memiliki destructor).
-   - Memastikan helper cleanup dan destructor `<owned>` tetap ditandai hidup pada Pass 1 meskipun tidak ada `delete` eksplisit.
-8. **Dynamic Slice Capacity API (`reserve`, `shrink_to_fit`):**
-   - `s = reserve(s, min_cap)` menjamin kapasitas minimum backing storage (mendukung nil slice maupun slice yang sudah ada, tersedia di mode `-V-` maupun `-V+`).
-   - `s = shrink_to_fit(s)` mengecilkan kapasitas backing storage agar sesuai `len(s)` dan langsung membebaskan kelebihan memori.
+## Sumber rujukan
 
-### **Contoh Pemakaian CLI**
-
-```bash
-# Menampilkan laporan ukuran AMX & penghematan optimasi (top 10 fungsi)
-pawncc -O1 --size-report=10 gamemodes/index.pwn
-
-# Mengompilasi dengan mode optimasi ukuran AMX (-Os)
-pawncc -Os gamemodes/index.pwn
-```
-
-### **Hasil Benchmark Optimasi Compiler**
-
-| Workload | Baseline (`-O1`) | Sesudah (`-O1`) | Sesudah (`-Os`) | Catatan |
-| --- | ---: | ---: | ---: | --- |
-| `ownership_basic` (`-d0`) | `75,564 B` | **`70,345 B`** | `70,595 B` | **-6,91%** (`-5,219 B`, 18 fungsi siklik mati dihapus) |
-| `json_basic` (`-d0`) | `77,532 B` | `76,266 B` | **`76,246 B`** | **-1,66%** (`-1,286 B`) |
-| `const_prop_fold` (`-d0`) | `421 B` (`-O0`) | `295 B` | **`292 B`** | **-30,6%** dibanding `-O0` |
-| `cfg_opt` (`-d0`) | `350 B` (`-O0`) | `301 B` | **`298 B`** | **-14,9%** dibanding `-O0` |
-| Gamemode besar (`12,4 MB`) | `12,478,811 B` (`-d1 -O1`) | `12,478,811 B` | **`12,470,326 B`** | **-8,485 B**, build `6,73 s` (cache hit `68 ms`) |
-| OOP Devirtualized (200k call, `amxrun`) | `31 ms` (`-O0`) | **`15 ms`** | **`15 ms`** | **~2,1x lebih cepat** vs `-O0` & polimorfik (`31–47 ms`) |
-
-## **Kompatibilitas Pawn yang Sudah Dimodifikasi dengan Pawn Klasik**
-
-Salah satu prinsip Pawn yang Sudah Dimodifikasi adalah fitur modern tidak harus memaksa seluruh proyek lama untuk ditulis ulang.
-
-Deklarasi klasik tetap dapat digunakan:
-
-```pawn
-new counter = 0;
-
-stock AddLegacy(a, b) {
-    return a + b;
-}
-```
-
-Kode baru dapat menggunakan deklarasi bertipe:
-
-```pawn
-new counter: int = 0;
-
-stock AddModern(a: int, b: int): int {
-    return a + b;
-}
-```
-
-Kode modern dan gaya Pawn Klasik dapat digunakan berdampingan sesuai dukungan fitur masing-masing. Ownership secara khusus bersifat opt-in sehingga simbol legacy yang tidak menggunakan ownership annotation tidak dikenai pemeriksaan ownership atau cleanup otomatis dari sistem tersebut.
-
-Pawn yang Sudah Dimodifikasi tetap berada dalam ekosistem Pawn: hasil kompilasi ditujukan untuk abstract machine/AMX yang sesuai. Fitur baru pada compiler tidak otomatis menggantikan native function yang disediakan server, host application, atau plugin. API database, jaringan, filesystem, dan API aplikasi tetap dapat disediakan oleh native function.
-
-### **Istilah "native" dalam dokumen ini**
-
-Istilah **fitur bawaan Pawn yang Sudah Dimodifikasi** di dokumen ini berarti fitur yang dikenali atau disediakan langsung oleh compiler/runtime Pawn yang Sudah Dimodifikasi sebagai bagian dari pengalaman bahasa—misalnya tipe `json`, class, dot operator, dan slice.
-
-Istilah tersebut jangan disamakan dengan keyword `native` pada Pawn Klasik:
-
-```pawn
-native SomeFunction(...);
-```
-
-Dalam Pawn, `native` berarti fungsi yang implementasinya disediakan oleh host application atau plugin dan diekspos kepada script. Fitur bahasa Pawn yang Sudah Dimodifikasi tidak berarti seluruh API host/server dipindahkan ke compiler.
-
-## **Referensi**
-
-### **Dokumentasi Pawn dan ekosistem**
-
-- [CompuPhase — The Pawn language](https://www.compuphase.com/pawn/): definisi Pawn sebagai embedded scripting language serta model compiler dan abstract machine.
-- [CompuPhase — Pawn language and toolkit features](https://www.compuphase.com/pawn/pawnfeatures.htm): karakteristik desain, determinisme, array, tag, fungsi, dan integrasi abstract machine.
-- [Pawn Language Guide — Data and declarations](https://github.com/daddyDOT/pawn-lang-md/blob/main/open.mp/pawn-lang/chapters/03-Data-and-declarations.md): cell, deklarasi variabel, array, dan tag.
-- [Pawn Language Guide — Rationale](https://doc.eze.io/_media/ezeio2/pawn_language_guide.pdf): alasan desain Pawn, termasuk tidak tersedianya pointer umum, alokasi memori dinamis langsung, dan standard library yang komprehensif.
-- [CompuPhase — The Pawn language](https://www.compuphase.com/pawn/): gambaran Pawn sebagai embedded scripting language, P-Code, abstract machine, dan prinsip desainnya.
-- [CompuPhase — Pawn language and toolkit features](https://www.compuphase.com/pawn/pawnfeatures.htm): fitur bahasa Pawn Klasik, determinisme, pass-by-reference, default/named arguments, array, dan abstract machine.
-- [Southclaws/pawn-json](https://github.com/Southclaws/pawn-json): library/plugin JSON untuk Pawn berbasis node.
-- [pawn-json README — penggunaan dan contoh API](https://github.com/Southclaws/pawn-json/blob/master/README.md): pembuatan object/array dan pembacaan nilai JSON.
-- [pawn-json json.inc — deklarasi API](https://github.com/Southclaws/pawn-json/blob/master/json.inc): fungsi `JSON_Object`, `JSON_GetObject`, `JSON_GetString`, `JSON_Set*`, dan operasi array.
-- [IS4Code/PawnPlus](https://github.com/IS4Code/PawnPlus): plugin PawnPlus dengan string dinamis, list, linked list, map, iterator, tasks, reflection, dynamic structures, dan garbage collection untuk tipe tertentu.
-- [pawn-lang/YSI-Includes](https://github.com/pawn-lang/YSI-Includes): koleksi include/library YSI.
-- [YSI y_inline](https://github.com/pawn-lang/YSI-Includes/blob/5.x/YSI_Coding/y_inline.inc): implementasi library inline callback YSI.
-
-## **Ringkasan Fitur**
-
-| Fitur                 | Fokus utama                 | Manfaat utama                                  |
-| --------------------- | --------------------------- | ---------------------------------------------- |
-| Strict Type System    | Tipe eksplisit              | Mengurangi kesalahan tipe                      |
-| OOP                   | Class dan object            | Encapsulation dan struktur program             |
-| Dot Operator          | Akses member class dan JSON | Sintaks akses yang konsisten                   |
-| JSON Native           | Engine JSON & `.env` VM-native | Parsing/stringify cepat, `malloc`/`free`, `.amx` ringkas |
-| Namespace             | Ruang nama                  | Menghindari benturan nama                      |
-| Dynamic Slice         | Koleksi dinamis (`reserve`, `shrink_to_fit`, `cap`) | Pengelolaan daftar fleksibel dan hemat realokasi |
-| Ownership & Borrowing | Masa hidup resource         | Pemeriksaan lifetime, cleanup deterministik & devirtualisasi dtor |
-| Nested Inline         | Helper lokal                | Organisasi fungsi kecil                        |
-| Modern Diagnostics    | Error dan warning           | Debugging dan integrasi tooling                |
-| Compiler Cache        | Snapshot state compiler     | Potensi kompilasi ulang lebih efisien          |
-| Built-in File I/O     | `readFile` & `writeFile`    | Baca/tulis JSON, `.env`, `.txt` tanpa library  |
-| Async / Await & Task  | `async`, `await`, `delay`, `Task` | Coroutine VM suspend/resume & unified event loop |
-| Optimasi & Laporan AMX | `-Os`, `--size-report`, cycle DCE, devirt, CFG | Ukuran `.amx` lebih kecil, eksekusi lebih cepat, visibilitas build |
-
-Pawn yang Sudah Dimodifikasi memperluas pengalaman menulis Pawn dengan fitur bahasa modern, sambil tetap menyediakan jalur untuk mempertahankan kode dan pola kerja Pawn Klasik.
+- [CompuPhase: The Pawn language](https://www.compuphase.com/pawn/)
+- [CompuPhase: Fitur bahasa Pawn](https://www.compuphase.com/pawn/pawnfeatures.htm)
+- [Pawn Language Guide: Data dan deklarasi](https://github.com/daddyDOT/pawn-lang-md/blob/main/open.mp/pawn-lang/chapters/03-Data-and-declarations.md)
+- [Pawn Language Guide: Rationale](https://doc.eze.io/_media/ezeio2/pawn_language_guide.pdf)
+- [Southclaws/pawn-json](https://github.com/Southclaws/pawn-json), [README](https://github.com/Southclaws/pawn-json/blob/master/README.md), [json.inc](https://github.com/Southclaws/pawn-json/blob/master/json.inc)
+- [IS4Code/PawnPlus](https://github.com/IS4Code/PawnPlus)
+- [pawn-lang/YSI-Includes](https://github.com/pawn-lang/YSI-Includes), [y_inline](https://github.com/pawn-lang/YSI-Includes/blob/5.x/YSI_Coding/y_inline.inc)
