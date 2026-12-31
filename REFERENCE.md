@@ -18,8 +18,9 @@
 11. [Compiler Cache dan Precompiled State](#10-compiler-cache-dan-precompiled-state)
 12. [Built-in File I/O (`readFile` dan `writeFile`)](#11-built-in-file-io-readfile-dan-writefile)
 13. [Async / Await dan Tipe `Task`](#12-async--await-dan-tipe-task)
-14. [Kompatibilitas Pawn yang Sudah Dimodifikasi dengan Pawn Klasik](#kompatibilitas-pawn-yang-sudah-dimodifikasi-dengan-pawn-klasik)
-15. [Referensi](#referensi)
+14. [Optimasi Compiler, Size Mode (`-Os`), dan Laporan AMX (`--size-report`)](#13-optimasi-compiler-size-mode--os-dan-laporan-amx---size-report)
+15. [Kompatibilitas Pawn yang Sudah Dimodifikasi dengan Pawn Klasik](#kompatibilitas-pawn-yang-sudah-dimodifikasi-dengan-pawn-klasik)
+16. [Referensi](#referensi)
 
 ---
 
@@ -802,6 +803,8 @@ Sintaks dan operasi yang terlihat pada implementasi mencakup:
 | `append(slice, value)` | Menambahkan elemen                                  |
 | `len(slice)`           | Mengambil panjang                                   |
 | `cap(slice)`           | Mengambil kapasitas                                 |
+| `reserve(slice, min_cap)` | Menjamin kapasitas minimum backing storage (mencegah realokasi berulang) |
+| `shrink_to_fit(slice)` | Mengecilkan kapasitas backing storage agar sesuai `len(slice)` dan membebaskan sisa memori |
 | `copy(dst, src)`       | Menyalin elemen                                     |
 | `slice[start:end]`     | Membuat sub-slice                                   |
 
@@ -1451,6 +1454,59 @@ main() {
 }
 ```
 
+## **13. Optimasi Compiler, Size Mode (`-Os`), dan Laporan AMX (`--size-report`)**
+
+### **Ringkasan Pass Optimasi**
+
+Compiler menyediakan serangkaian pass optimasi yang aktif pada `-O1`, `-O2`, dan `-Os` dengan tetap mempertahankan semantik bahasa, kompatibilitas gamemode lama, serta jaminan *ownership*:
+
+1. **AMX Size & Optimization Report (`--size-report[=N|all]`):**
+   - Menampilkan ukuran file `.amx` aktual di disk, rincian segmen (Header & tabel, Code, Data, Debug info), jumlah instruksi P-Code yang dihasilkan, perbandingan ukuran kode sebelum vs. sesudah optimasi, statistik per pass (peephole, CFG, DCE, constant folding, OOP devirtualization, ownership elision), serta daftar fungsi terbesar (default top 15, atau `--size-report=all`).
+2. **Function-Level Dead Code Elimination (Reachability-Based Cycle DCE):**
+   - Memperluas `reduce_referrers()` dengan analisis jangkauan *call graph* berbasis root secara konservatif untuk menghapus fungsi *self-recursive* maupun *mutually recursive* yang tidak pernah dapat dijangkau (termasuk helper runtime JSON/env siklik yang tidak dipakai).
+   - Secara konservatif mempertahankan `public`, `native`, `main`, `@entry`, referensi global (`__addressof`), dan fungsi yang ditandai `uREAD` di luar pemanggilan langsung.
+3. **Constant Propagation, Algebraic Folding & Constant Branch Elimination:**
+   - Mempropagasikan inisialisasi konstanta skalar `new const` pada ekspresi rvalue tanpa mengganggu lvalue/`const &ref`.
+   - Menyederhanakan identitas aljabar (`x+0`, `x-0`, `x*1`, `x/1`, `x|0`, `x^0`, `x&-1`, `x<<0`, `x>>0`, `x>>>0`), *zero-collapsing* (`x*0`, `x&0` sambil tetap mengeksekusi *side effect* `x`), negasi (`x*-1`, `x/-1`), serta *strength reduction* ke `shl.c.pri` / `shr.c.pri`.
+   - Menghilangkan cabang mati pada `if (const)` dan `while (0)` ketika fungsi tidak memakai `goto`.
+4. **Control Flow Optimization & Branch Threading:**
+   - Menghapus statement tidak terjangkau setelah `return`/`break`/`continue`/loop tak-terbatas di dalam blok (tetap melaporkan `warning 225`), lompatan `jump` redundan setelah `break`/`continue` pada `if/else`, serta `modstk` mati.
+   - Melakukan *jump-to-jump branch threading* pada assembler (`sc6.c`) secara *address-preserving* sehingga alamat fungsi dan debug info tetap akurat.
+   - Menambahkan aturan peephole penyederhanaan cabang ternegasi (`not` + `jzer`/`jnz` -> `jnz`/`jzer`) saat hasil ekspresi tidak dipakai lagi.
+5. **Size Optimization Mode (`-Os`):**
+   - Mengaktifkan instruksi makro peephole penuh (`sOPTIMIZE_DEFAULT`), *compact encoding* AMX (`sc_compress`), dan menghapus tabel simbol debug (`~sSYMBOLIC`) sambil tetap mempertahankan pengecekan batas array & `assert` (`sCHKBOUNDS`).
+6. **OOP Devirtualization:**
+   - Mengonversi pemanggilan method `virtual`/`override`/`interface` menjadi pemanggilan langsung (`call`) ketika tipe konkret penerima terbukti pada waktu kompilasi (ekspresi `new Class(...)`, variabel lokal `<owned>`/`const`, atau lokal non-loop tanpa reassign).
+   - Mempertahankan *dynamic dispatch* penuh untuk parameter polimorfik, variabel yang di-reassign, dan variabel mutabel di dalam loop.
+7. **Ownership & Cleanup Optimization:**
+   - Menghilangkan `push.pri`/`pop.pri` yang tidak perlu pada pembersihan scope keluar blok (`level >= 0`) sambil tetap mempertahankannya pada jalur `return`.
+   - Melakukan devirtualisasi destructor class `<owned>` ketika tipe konkretnya diketahui (atau melewati dispatch destructor jika subclass tidak memiliki destructor).
+   - Memastikan helper cleanup dan destructor `<owned>` tetap ditandai hidup pada Pass 1 meskipun tidak ada `delete` eksplisit.
+8. **Dynamic Slice Capacity API (`reserve`, `shrink_to_fit`):**
+   - `s = reserve(s, min_cap)` menjamin kapasitas minimum backing storage (mendukung nil slice maupun slice yang sudah ada, tersedia di mode `-V-` maupun `-V+`).
+   - `s = shrink_to_fit(s)` mengecilkan kapasitas backing storage agar sesuai `len(s)` dan langsung membebaskan kelebihan memori.
+
+### **Contoh Pemakaian CLI**
+
+```bash
+# Menampilkan laporan ukuran AMX & penghematan optimasi (top 10 fungsi)
+pawncc -O1 --size-report=10 gamemodes/index.pwn
+
+# Mengompilasi dengan mode optimasi ukuran AMX (-Os)
+pawncc -Os gamemodes/index.pwn
+```
+
+### **Hasil Benchmark Optimasi Compiler**
+
+| Workload | Baseline (`-O1`) | Sesudah (`-O1`) | Sesudah (`-Os`) | Catatan |
+| --- | ---: | ---: | ---: | --- |
+| `ownership_basic` (`-d0`) | `75,564 B` | **`70,345 B`** | `70,595 B` | **-6,91%** (`-5,219 B`, 18 fungsi siklik mati dihapus) |
+| `json_basic` (`-d0`) | `77,532 B` | `76,266 B` | **`76,246 B`** | **-1,66%** (`-1,286 B`) |
+| `const_prop_fold` (`-d0`) | `421 B` (`-O0`) | `295 B` | **`292 B`** | **-30,6%** dibanding `-O0` |
+| `cfg_opt` (`-d0`) | `350 B` (`-O0`) | `301 B` | **`298 B`** | **-14,9%** dibanding `-O0` |
+| Gamemode besar (`12,4 MB`) | `12,478,811 B` (`-d1 -O1`) | `12,478,811 B` | **`12,470,326 B`** | **-8,485 B**, build `6,73 s` (cache hit `68 ms`) |
+| OOP Devirtualized (200k call, `amxrun`) | `31 ms` (`-O0`) | **`15 ms`** | **`15 ms`** | **~2,1x lebih cepat** vs `-O0` & polimorfik (`31–47 ms`) |
+
 ## **Kompatibilitas Pawn yang Sudah Dimodifikasi dengan Pawn Klasik**
 
 Salah satu prinsip Pawn yang Sudah Dimodifikasi adalah fitur modern tidak harus memaksa seluruh proyek lama untuk ditulis ulang.
@@ -1517,12 +1573,13 @@ Dalam Pawn, `native` berarti fungsi yang implementasinya disediakan oleh host ap
 | Dot Operator          | Akses member class dan JSON | Sintaks akses yang konsisten                   |
 | JSON Native           | Engine JSON & `.env` VM-native | Parsing/stringify cepat, `malloc`/`free`, `.amx` ringkas |
 | Namespace             | Ruang nama                  | Menghindari benturan nama                      |
-| Dynamic Slice         | Koleksi dinamis             | Pengelolaan daftar fleksibel                   |
-| Ownership & Borrowing | Masa hidup resource         | Pemeriksaan lifetime dan cleanup deterministik |
+| Dynamic Slice         | Koleksi dinamis (`reserve`, `shrink_to_fit`, `cap`) | Pengelolaan daftar fleksibel dan hemat realokasi |
+| Ownership & Borrowing | Masa hidup resource         | Pemeriksaan lifetime, cleanup deterministik & devirtualisasi dtor |
 | Nested Inline         | Helper lokal                | Organisasi fungsi kecil                        |
 | Modern Diagnostics    | Error dan warning           | Debugging dan integrasi tooling                |
 | Compiler Cache        | Snapshot state compiler     | Potensi kompilasi ulang lebih efisien          |
 | Built-in File I/O     | `readFile` & `writeFile`    | Baca/tulis JSON, `.env`, `.txt` tanpa library  |
 | Async / Await & Task  | `async`, `await`, `delay`, `Task` | Coroutine VM suspend/resume & unified event loop |
+| Optimasi & Laporan AMX | `-Os`, `--size-report`, cycle DCE, devirt, CFG | Ukuran `.amx` lebih kecil, eksekusi lebih cepat, visibilitas build |
 
 Pawn yang Sudah Dimodifikasi memperluas pengalaman menulis Pawn dengan fitur bahasa modern, sambil tetap menyediakan jalur untuk mempertahankan kode dan pola kerja Pawn Klasik.
