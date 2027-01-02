@@ -90,7 +90,7 @@ static own_entry_t *own_add(symbol *sym)
     e->own_mode = sym->own_mode;
     e->own_mut = sym->own_mut;
     e->own_const = sym->own_const;
-    e->scope = (sym->vclass == sLOCAL) ? nestlevel : -1;
+    e->scope = (sym->vclass == sLOCAL) ? sym->compound : -1;
     e->decl_line = sym->own_decl_line;
     e->decl_file = sym->own_decl_file;
   }
@@ -253,6 +253,9 @@ SC_FUNC void own_register(symbol *sym, int mode, int is_mut, int is_const)
     } else if ((sym->flags & flagSTRING) != 0) {
       symbol *fs = own_find_runtime("__str_free");
       if (fs != NULL) markusage(fs, uREAD);
+    } else if ((sym->flags & flagSLICE) != 0) {
+      symbol *fs = own_find_runtime("__slice_free");
+      if (fs != NULL) markusage(fs, uREAD);
     } else {
       symbol *fs = own_find_runtime("__rt_heap_free");
       if (fs != NULL) markusage(fs, uREAD);
@@ -290,7 +293,7 @@ SC_FUNC void own_register(symbol *sym, int mode, int is_mut, int is_const)
   e->own_mode = (char)mode;
   e->own_mut = (char)is_mut;
   e->own_const = (char)is_const;
-  e->scope = sym->vclass == sLOCAL ? nestlevel : -1;
+  e->scope = (sym->vclass == sLOCAL) ? sym->compound : -1;
   e->decl_line = fline;
   e->decl_file = sym->own_decl_file;
   if (mode == owBORROWED && is_mut)
@@ -646,7 +649,8 @@ SC_FUNC void own_check_store(symbol *dest, int expr_kind, symbol *expr_sym)
            (sc_last_expr_strict_type == stJSON ||
             sc_last_expr_strict_type == stSTRING ||
             sc_last_expr_strict_type == stCLASS ||
-            sc_last_expr_is_string));
+            sc_last_expr_is_string ||
+            sc_last_expr_is_slice));
   de = own_find(dest);
   if (de == NULL)
     de = own_add(dest);
@@ -683,7 +687,7 @@ SC_FUNC void own_check_store(symbol *dest, int expr_kind, symbol *expr_sym)
     de->own_mode = owOWNED;
     de->own_mut = 0;
     de->own_const = 0;
-    de->scope = dest->vclass == sLOCAL ? nestlevel : -1;
+    de->scope = (dest->vclass == sLOCAL) ? dest->compound : -1;
     if (de->decl_line == 0)
       de->decl_line = dest->own_decl_line;
     return;
@@ -835,6 +839,10 @@ SC_FUNC void own_emit_destroy(symbol *sym)
     sc_need_slice_rt = TRUE;
     pushreg(sPRI);
     own_emit_rt_call("__str_free", 1);
+  } else if ((sym->flags & flagSLICE) != 0) {
+    sc_need_slice_rt = TRUE;
+    pushreg(sPRI);
+    own_emit_rt_call("__slice_free", 1);
   } else if (sym->strict_type == stCLASS &&
              (cls = oop_find_class_by_id(sym->class_id)) != NULL &&
              oop_has_any_dtor(cls)) {
@@ -962,6 +970,49 @@ SC_FUNC void own_scope_cleanup(int level)
       popreg(sPRI);
   }
   /* 4. Remove entries belonging to this scope. */
+  for (i = g_count - 1; i >= 0; i--) {
+    own_entry_t *e = &g_entries[i];
+    int match = (level < 0) ? (e->scope >= 0) : (e->scope == level);
+    if (match)
+      own_drop_index(i);
+  }
+}
+
+SC_FUNC void own_scope_cleanup_jump(int min_level, int save_pri)
+{
+  int i, saved = FALSE;
+  if (!g_active)
+    return;
+  /* Emit deterministic destruction for all live owned locals in scopes
+   * >= min_level without mutating/dropping tracking entries so outer
+   * fallthrough paths after conditional break/continue/return/goto stay accurate. */
+  for (i = g_count - 1; i >= 0; i--) {
+    own_entry_t *e = &g_entries[i];
+    if (e->scope < min_level)
+      continue;
+    if (e->own_mode == owOWNED && e->state == OWN_ST_LIVE) {
+      if (save_pri && !saved) {
+        pushreg(sPRI);
+        saved = TRUE;
+      }
+      own_emit_destroy(e->sym);
+    }
+  }
+  if (saved)
+    popreg(sPRI);
+}
+
+SC_FUNC void own_scope_pop(int level)
+{
+  int i;
+  if (!g_active)
+    return;
+  for (i = g_count - 1; i >= 0; i--) {
+    own_entry_t *e = &g_entries[i];
+    int match = (level < 0) ? (e->scope >= 0) : (e->scope == level);
+    if (match && e->own_mode == owBORROWED)
+      own_end_borrow(e->sym);
+  }
   for (i = g_count - 1; i >= 0; i--) {
     own_entry_t *e = &g_entries[i];
     int match = (level < 0) ? (e->scope >= 0) : (e->scope == level);

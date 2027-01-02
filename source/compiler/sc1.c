@@ -351,6 +351,63 @@ static void oop_reset_classes(void)
   sc_num_vslots = 0;
 }
 
+SC_FUNC void oop_pch_reset(void)
+{
+  oop_reset_classes();
+}
+
+SC_FUNC int oop_pch_get_class_count(void)
+{
+  return sc_num_classes;
+}
+
+SC_FUNC const class_info_t *oop_pch_get_class(int idx)
+{
+  if (idx < 0 || idx >= sc_num_classes)
+    return NULL;
+  return &sc_classes[idx];
+}
+
+SC_FUNC int oop_pch_append_class(const class_info_t *cls)
+{
+  class_info_t *dst;
+  int j;
+  if (cls == NULL || sc_num_classes >= sMAX_CLASSES)
+    return FALSE;
+  dst = &sc_classes[sc_num_classes++];
+  memcpy(dst, cls, sizeof(class_info_t));
+  for (j = 0; j < dst->num_fields && j < sMAX_CLASS_FIELDS; j++) {
+    if (cls->fields[j].def_str != NULL) {
+      size_t slen = strlen(cls->fields[j].def_str);
+      dst->fields[j].def_str = (char *)malloc(slen + 1);
+      if (dst->fields[j].def_str != NULL)
+        memcpy(dst->fields[j].def_str, cls->fields[j].def_str, slen + 1);
+    }
+  }
+  return TRUE;
+}
+
+SC_FUNC int oop_pch_get_vslot_count(void)
+{
+  return sc_num_vslots;
+}
+
+SC_FUNC const char *oop_pch_get_vslot(int idx)
+{
+  if (idx < 0 || idx >= sc_num_vslots)
+    return NULL;
+  return sc_vslot_names[idx];
+}
+
+SC_FUNC void oop_pch_append_vslot(const char *name)
+{
+  if (name == NULL || sc_num_vslots >= 64)
+    return;
+  strncpy(sc_vslot_names[sc_num_vslots], name, sNAMEMAX);
+  sc_vslot_names[sc_num_vslots][sNAMEMAX] = '\0';
+  sc_num_vslots++;
+}
+
 static int sc_pending_async = FALSE;
 
 SC_FUNC int strict_type_from_name(const char *name)
@@ -994,6 +1051,7 @@ int pc_compile(int argc, char *argv[])
   pc_size_report=FALSE;
   pc_size_report_top=15;
   pc_opt_size=FALSE;
+  pc_namemax=sNAMEMAX;
   sc_loop_depth=0;
   diag_init();
   cache_init();
@@ -1079,7 +1137,7 @@ int pc_compile(int argc, char *argv[])
   } /* if */
   cache_flags_hash=cache_compute_flags_hash(VERSION_INT,(int)sizeof(cell),sc_debug,
                                             pc_optimize,sc_packstr,sc_needsemicolon,
-                                            sc_dataalign,(pc_compat | (pc_vm_native ? 2 : 0) | (pc_opt_size ? 4 : 0)),sc_ctrlchar_org,NULL);
+                                            sc_dataalign,(pc_compat | (pc_vm_native ? 2 : 0) | (pc_opt_size ? 4 : 0) | ((pc_namemax & 0xFF) << 8)),sc_ctrlchar_org,NULL);
   if (!pc_size_report && !sc_asmfile && !sc_listing && strempty(errfname) && get_sourcefile(1)==NULL &&
       cache_get_mode()>=CACHE_AUTO) {
     if (cache_try_restore(inpfname,binfname,cache_flags_hash)) {
@@ -1808,6 +1866,20 @@ static void parseoptions(int argc,char **argv,char *oname,char *ename,char *pnam
           int n=atoi(v);
           pc_size_report_top=(n>=0) ? n : 15;
         }
+      } else if (strncmp(opt,"target=",7)==0) {
+        const char *tgt=opt+7;
+        if (strcmp(tgt,"samp")==0) {
+          pc_namemax=31;
+          pc_vm_native=FALSE;
+        } else if (strcmp(tgt,"omp")==0 || strcmp(tgt,"openmp")==0) {
+          pc_namemax=sNAMEMAX;
+          pc_vm_native=FALSE;
+        } else if (strcmp(tgt,"vm")==0) {
+          pc_namemax=sNAMEMAX;
+          pc_vm_native=TRUE;
+        } else {
+          about();
+        }
       } else {
         about();
       }
@@ -1903,6 +1975,13 @@ static void parseoptions(int argc,char **argv,char *oname,char *ename,char *pnam
         if (*(ptr+1)!='\0')
           about();
         sc_listing=TRUE;        /* skip second pass & code generation */
+        break;
+      case 'N':
+        i=atoi(option_value(ptr));
+        if (i>=sEXPMAX && i<=sNAMEMAX)
+          pc_namemax=i;
+        else
+          about();
         break;
       case 'o':
         if (oname)
@@ -2051,9 +2130,9 @@ static void parseoptions(int argc,char **argv,char *oname,char *ename,char *pnam
       #endif
     } else if ((ptr=strchr(argv[arg],'='))!=NULL) {
       i=(int)(ptr-argv[arg]);
-      if (i>sNAMEMAX) {
-        i=sNAMEMAX;
-        error(200,argv[arg],sNAMEMAX);  /* symbol too long, truncated to sNAMEMAX chars */
+      if (i>pc_namemax) {
+        i=pc_namemax;
+        error(200,argv[arg],pc_namemax);  /* symbol too long, truncated to pc_namemax chars */
       } /* if */
       strlcpy(str,argv[arg],i+1);       /* str holds symbol name */
       i=atoi(ptr+1);
@@ -2290,6 +2369,7 @@ static void about(void)
 #endif
     pc_printf("         -i<name> path for include files\n");
     pc_printf("         -l       create list file (preprocess only)\n");
+    pc_printf("         -N<num>  maximum symbol/AMX nametable length (%d..%d, default=%d; use -N31 for SA-MP 0.3.7)\n", sEXPMAX, sNAMEMAX, pc_namemax);
     pc_printf("         -o<name> set base name of (P-code) output file\n");
     pc_printf("         -O<num>  optimization level (default=-O%d)\n",pc_optimize);
     pc_printf("             0    no optimization\n");
@@ -2309,6 +2389,7 @@ static void about(void)
     pc_printf("         -X<num>  abstract machine size limit in bytes\n");
     pc_printf("         -XD<num> abstract machine data/stack size limit in bytes\n");
     pc_printf("         --size-report[=N|all] print AMX size and optimization statistics\n");
+    pc_printf("         --target=<samp|omp|vm> preset target (samp=-N31 -V-, omp=-N63 -V-, vm=-N63 -V+)\n");
     pc_printf("         -V[+/-]  use VM-native C runtime for amxrun/pawnruns (default=%c)\n", pc_vm_native ? '+' : '-');
     pc_printf("         -Z[+/-]  run in compatibility mode (default=%c)\n",pc_compat ? '+' : '-');
     pc_printf("         -E[+/-]  turn warnings in to errors\n");
@@ -2610,8 +2691,8 @@ static void parse(void)
           break;
         } /* if */
         if (sc_namespace[0]!='\0') {
-          if (strlen(sc_namespace)+2+strlen(str)>sNAMEMAX) {
-            error(200,sc_namespace,sNAMEMAX);
+          if ((int)(strlen(sc_namespace)+2+strlen(str))>pc_namemax) {
+            error(200,sc_namespace,pc_namemax);
           } else {
             strcat(sc_namespace,"::");
             strcat(sc_namespace,str);
@@ -3248,6 +3329,13 @@ static void declfuncvar(int fpublic,int fstatic,int fstock,int fconst)
         sc_pending_class_id=cid;
         got_strict_var=TRUE;
       }
+    } else {
+      int om=owNONE,omu=FALSE,omc=FALSE;
+      if (own_parse_qualifier(&om,&omu,&omc)) {
+        sc_pending_own_mode=om;
+        sc_pending_own_mut=omu;
+        sc_pending_own_const=omc;
+      }
     }
   }
   /* only variables can be "const" or both "public" and "stock" */
@@ -3553,6 +3641,8 @@ static void declglb(char *firstname,int firsttag,int fpublic,int fstatic,int fst
           try_parse_colon_strict_type(&tag,&is_string,&stype,&cid);
           if (stype!=stNONE)
             own_parse_qualifier(&own_mode,&own_mut,&own_const);
+        } else {
+          own_parse_qualifier(&own_mode,&own_mut,&own_const);
         }
       }
     } /* if */
@@ -3944,6 +4034,10 @@ static int declloc(int fstatic)
         own_mode=om; own_mut=omu; own_const=omc;
         if (stype==stANY)
           was_explicit_any=TRUE;
+      } else {
+        int om=owNONE,omu=FALSE,omc=FALSE;
+        own_parse_qualifier(&om,&omu,&omc);
+        own_mode=om; own_mut=omu; own_const=omc;
       }
     }
     if (name[0]==PUBLIC_CHAR)
@@ -6040,6 +6134,8 @@ static int declargs(symbol *sym,int chkshadow)
             tags[0]=ttag;
             numtags=1;
           }
+        } else if (is_slice) {
+          own_parse_qualifier(&own_mode,&own_mut,&own_const);
         }
       finish_arg:
         if (argcnt>=sMAXARGS)
@@ -7764,22 +7860,52 @@ static void statement(int *lastindent,int allow_decl)
         if (own_check_delete(sc_last_expr_own_sym))
           own_mark_destroyed(sc_last_expr_own_sym);
       }
-      if (sc_last_expr_strict_type==stCLASS && sc_last_expr_class_id>0) {
-        class_info_t *dcls=oop_find_class_by_id(sc_last_expr_class_id);
-        if (dcls!=NULL && oop_has_any_dtor(dcls)) {
-          pushreg(sPRI); /* save obj */
-          oop_emit_dtor_call(dcls);
-          popreg(sPRI);  /* restore obj */
-        }
-      }
-      {
-        symbol *fsym=findglb("__rt_heap_free",sGLOBAL);
+      if (sc_last_expr_strict_type==stJSON) {
+        symbol *fsym=findglb("__json_destroy",sGLOBAL);
+        sc_need_json_rt=TRUE;
         pushreg(sPRI);
         pushval(sizeof(cell));
         if (fsym!=NULL && fsym->ident==iFUNCTN) {
           ffcall(fsym,NULL,1);
           if (sc_status!=statSKIP)
             markusage(fsym,uREAD);
+        }
+      } else if (sc_last_expr_is_string) {
+        symbol *fsym=findglb("__str_free",sGLOBAL);
+        pushreg(sPRI);
+        pushval(sizeof(cell));
+        if (fsym!=NULL && fsym->ident==iFUNCTN) {
+          ffcall(fsym,NULL,1);
+          if (sc_status!=statSKIP)
+            markusage(fsym,uREAD);
+        }
+      } else if (sc_last_expr_is_slice) {
+        symbol *fsym=findglb("__slice_free",sGLOBAL);
+        pushreg(sPRI);
+        pushval(sizeof(cell));
+        if (fsym!=NULL && fsym->ident==iFUNCTN) {
+          ffcall(fsym,NULL,1);
+          if (sc_status!=statSKIP)
+            markusage(fsym,uREAD);
+        }
+      } else {
+        if (sc_last_expr_strict_type==stCLASS && sc_last_expr_class_id>0) {
+          class_info_t *dcls=oop_find_class_by_id(sc_last_expr_class_id);
+          if (dcls!=NULL && oop_has_any_dtor(dcls)) {
+            pushreg(sPRI); /* save obj */
+            oop_emit_dtor_call(dcls);
+            popreg(sPRI);  /* restore obj */
+          }
+        }
+        {
+          symbol *fsym=findglb("__rt_heap_free",sGLOBAL);
+          pushreg(sPRI);
+          pushval(sizeof(cell));
+          if (fsym!=NULL && fsym->ident==iFUNCTN) {
+            ffcall(fsym,NULL,1);
+            if (sc_status!=statSKIP)
+              markusage(fsym,uREAD);
+          }
         }
       }
       lastst=tEXPR;
@@ -7854,10 +7980,12 @@ static void compound(int stmt_sameline,int starttok)
       count_stmt++;
     } /* if */
   } /* while */
-  if (lastst!=tRETURN) {
+  if (lastst!=tRETURN && lastst!=tBREAK && lastst!=tCONTINUE && lastst!=tGOTO) {
     own_scope_cleanup(nestlevel);
     if (nestlevel >= 1 || (curfunc->flags & flagNAKED)==0)
       destructsymbols(&loctab,nestlevel);
+  } else {
+    own_scope_pop(nestlevel);
   }
   if (lastst!=tRETURN && lastst!=tGOTO && lastst!=tBREAK && lastst!=tCONTINUE)
     if (nestlevel >= 1 || (curfunc->flags & flagNAKED)==0)
@@ -8256,6 +8384,7 @@ static int dofor(void)
   assert(ptr!=NULL);
   ptr[wqBRK]=(int)declared;
   ptr[wqCONT]=(int)declared;
+  ptr[wqNEST]=nestlevel;
   jumplabel(skiplab);               /* skip expression 3 1st time */
   setlabel(wq[wqLOOP]);             /* "continue" goes to this label: expr3 */
   setline(TRUE);
@@ -8301,6 +8430,7 @@ static int dofor(void)
     /* Clean up the space and the symbol table for the local
      * variable in "expr1".
      */
+    own_scope_cleanup(nestlevel);
     destructsymbols(&loctab,nestlevel);
     modstk((int)(declared-save_decl)*sizeof(cell));
     testsymbols(&loctab,nestlevel,FALSE,TRUE);  /* look for unused block locals */
@@ -8734,6 +8864,8 @@ static void dogoto(void)
 
   if (lex(&val,&st)==tSYMBOL) {
     sym=fetchlab(st);
+    if ((sym->usage & uDEFINE)!=0 && sym->compound < nestlevel)
+      own_scope_cleanup_jump(sym->compound + 1, FALSE);
     jumplabel((int)sym->addr);
     sym->usage|=uREAD;  /* set "uREAD" bit */
     // ??? if the label is defined (check sym->usage & uDEFINE), check
@@ -10455,7 +10587,7 @@ static void doreturn(void)
     } /* if */
     rettype|=uRETNONE;                  /* function does not return anything */
   } /* if */
-  own_scope_cleanup(-1);                /* deterministically destroy live owned locals */
+  own_scope_cleanup_jump(0, TRUE);      /* deterministically destroy live owned locals */
   destructsymbols(&loctab,0);           /* call destructor for *all* locals */
   modstk((int)declared*sizeof(cell));   /* end of function, remove *all*
                                          * local variables */
@@ -10483,6 +10615,7 @@ static void dobreak(void)
   needtoken(tTERM);
   if (ptr==NULL)
     return;
+  own_scope_cleanup_jump(ptr[wqNEST] + 1, FALSE);
   destructsymbols(&loctab,nestlevel);
   modstk(((int)declared-ptr[wqBRK])*sizeof(cell));
   jumplabel(ptr[wqEXIT]);
@@ -10496,6 +10629,7 @@ static void docont(void)
   needtoken(tTERM);
   if (ptr==NULL)
     return;
+  own_scope_cleanup_jump(ptr[wqNEST] + 1, FALSE);
   destructsymbols(&loctab,nestlevel);
   modstk(((int)declared-ptr[wqCONT])*sizeof(cell));
   jumplabel(ptr[wqLOOP]);
@@ -10527,7 +10661,7 @@ static void doexit(void)
   } /* if */
   ldconst(tag,sALT);
   exporttag(tag);
-  own_scope_cleanup(-1);                /* deterministically destroy live owned locals */
+  own_scope_cleanup_jump(0, TRUE);      /* deterministically destroy live owned locals */
   destructsymbols(&loctab,0);           /* call destructor for *all* locals */
   ffabort(xEXIT);
 }
@@ -10663,6 +10797,7 @@ static void addwhile(int *ptr)
   ptr[wqCONT]=(int)declared;    /* for "continue", possibly adjusted later */
   ptr[wqLOOP]=getlabel();
   ptr[wqEXIT]=getlabel();
+  ptr[wqNEST]=nestlevel;
   if (wqptr>=(wq+wqTABSZ-wqSIZE))
     error(102,"loop table");    /* loop table overflow (too many active loops)*/
   k=0;

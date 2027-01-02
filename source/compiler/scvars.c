@@ -97,6 +97,7 @@ SC_VDEFINE int pc_optimize=sOPTIMIZE_NOMACRO; /* (peephole) optimization level *
 SC_VDEFINE int pc_memflags=0;               /* special flags for the stack/heap usage */
 SC_VDEFINE int pc_naked=FALSE;              /* if true mark following function as naked */
 SC_VDEFINE int pc_compat=FALSE;             /* running in compatibility mode? */
+SC_VDEFINE int pc_namemax=sNAMEMAX;         /* active max symbol / AMX nametable length */
 SC_VDEFINE int pc_recursion=FALSE;          /* enable detailed recursion report? */
 
 SC_VDEFINE constvalue_root sc_automaton_tab = { NULL, NULL}; /* automaton table */
@@ -123,6 +124,7 @@ SC_VDEFINE int sc_slice_rt_injected = FALSE;
 SC_VDEFINE int sc_last_expr_ident = 0;
 SC_VDEFINE cell sc_last_expr_constval = 0;
 SC_VDEFINE int sc_last_expr_is_string = FALSE;
+SC_VDEFINE int sc_last_expr_is_slice = FALSE;
 SC_VDEFINE int sc_last_expr_strict_type = stNONE;
 SC_VDEFINE int sc_last_expr_is_json_elem = FALSE;
 SC_VDEFINE int sc_last_expr_is_file_read = FALSE;

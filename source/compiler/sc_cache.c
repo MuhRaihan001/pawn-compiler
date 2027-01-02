@@ -464,6 +464,9 @@ uint64_t cache_compute_flags_hash(int ver_int, int cell_size, int sc_debug,
      * automatically invalidates stale .pcache and .pch snapshots. */
     h = cache_hash_bytes("PAWNO_OPT_V2_" __DATE__ "_" __TIME__,
                          sizeof("PAWNO_OPT_V2_" __DATE__ "_" __TIME__) - 1, h);
+    /* Ownership/destruction semantics change generated code even with identical
+     * CLI flags; bump the cache domain so pre-ownership AMX is never restored. */
+    h = cache_hash_bytes("PAWNO_OWNERSHIP_V2", sizeof("PAWNO_OWNERSHIP_V2") - 1, h);
     if (extra_flags != NULL && extra_flags[0] != '\0')
         h = cache_hash_bytes(extra_flags, strlen(extra_flags), h);
     return h;
