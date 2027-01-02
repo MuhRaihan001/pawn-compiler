@@ -234,6 +234,17 @@ SC_FUNC void own_func_end(void)
   g_loop_depth = 0;
 }
 
+static int own_needs_heap_destroy(const symbol *sym)
+{
+  if (sym == NULL)
+    return FALSE;
+  return (sym->strict_type == stJSON ||
+          sym->strict_type == stCLASS ||
+          sym->strict_type == stSTRING ||
+          (sym->flags & flagSTRING) != 0 ||
+          (sym->flags & flagSLICE) != 0);
+}
+
 SC_FUNC void own_register(symbol *sym, int mode, int is_mut, int is_const)
 {
   own_entry_t *e;
@@ -250,16 +261,16 @@ SC_FUNC void own_register(symbol *sym, int mode, int is_mut, int is_const)
     if (sym->strict_type == stJSON) {
       symbol *fs = own_find_runtime("__json_destroy");
       if (fs != NULL) markusage(fs, uREAD);
-    } else if ((sym->flags & flagSTRING) != 0) {
+    } else if ((sym->flags & flagSTRING) != 0 || sym->strict_type == stSTRING) {
       symbol *fs = own_find_runtime("__str_free");
       if (fs != NULL) markusage(fs, uREAD);
     } else if ((sym->flags & flagSLICE) != 0) {
       symbol *fs = own_find_runtime("__slice_free");
       if (fs != NULL) markusage(fs, uREAD);
-    } else {
+    } else if (sym->strict_type == stCLASS) {
       symbol *fs = own_find_runtime("__rt_heap_free");
       if (fs != NULL) markusage(fs, uREAD);
-      if (sym->strict_type == stCLASS) {
+      {
         class_info_t *cls = oop_find_class_by_id(sym->class_id);
         if (cls != NULL && oop_has_any_dtor(cls)) {
           symbol *pt = own_find_runtime("__oop_push_this");
@@ -420,18 +431,6 @@ SC_FUNC int own_check_clone(symbol *sym)
     return TRUE;
   if (!own_require_readable(sym))
     return FALSE;
-  if (sym->strict_type == stCLASS) {
-    class_info_t *cls = oop_find_class_by_id(sym->class_id);
-    if (cls == NULL || cls->is_interface) {
-      error(314);
-      return FALSE;
-    }
-    return TRUE;
-  }
-  if (sym->strict_type != stJSON && !(sym->flags & flagSTRING) && !(sym->flags & flagSLICE)) {
-    error(314);
-    return FALSE;
-  }
   return TRUE;
 }
 
@@ -644,13 +643,15 @@ SC_FUNC void own_check_store(symbol *dest, int expr_kind, symbol *expr_sym)
   if (!g_active || dest == NULL)
     return;
   /* Expression without provenance is a freshly created owned resource when it
-   * has a managed strict type (JSON literal, json_parse(), new Class(), ...). */
+   * has a managed strict type (JSON literal, json_parse(), new Class(), ...),
+   * or when the destination is a non-heap value type (int, float, bool, any). */
   fresh = (expr_kind == oexNONE && expr_sym == NULL &&
            (sc_last_expr_strict_type == stJSON ||
             sc_last_expr_strict_type == stSTRING ||
             sc_last_expr_strict_type == stCLASS ||
             sc_last_expr_is_string ||
-            sc_last_expr_is_slice));
+            sc_last_expr_is_slice ||
+            !own_needs_heap_destroy(dest)));
   de = own_find(dest);
   if (de == NULL)
     de = own_add(dest);
@@ -736,11 +737,18 @@ SC_FUNC void own_check_store(symbol *dest, int expr_kind, symbol *expr_sym)
 SC_FUNC void own_check_call_arg(const arginfo *formal, int expr_kind, symbol *expr_sym, int expr_stype, int expr_is_str)
 {
   int fresh;
+  int formal_is_heap;
   if (!g_active || formal == NULL)
     return;
+  formal_is_heap = (formal->strict_type == stJSON ||
+                    formal->strict_type == stCLASS ||
+                    formal->strict_type == stSTRING ||
+                    formal->is_string ||
+                    formal->is_slice);
   fresh = (expr_kind == oexFRESH || expr_kind == oexCLONE ||
            (expr_kind == oexNONE && expr_sym == NULL &&
-            (expr_stype == stJSON || expr_stype == stSTRING || expr_stype == stCLASS || expr_is_str)));
+            (expr_stype == stJSON || expr_stype == stSTRING || expr_stype == stCLASS ||
+             expr_is_str || !formal_is_heap)));
   if (formal->own_mode == owOWNED) {
     if (expr_kind == oexBORROW_SH || expr_kind == oexBORROW_MUT ||
         (expr_sym != NULL && expr_sym->own_mode == owBORROWED)) {
@@ -824,7 +832,7 @@ SC_FUNC void own_emit_destroy(symbol *sym)
 {
   value v;
   class_info_t *cls;
-  if (sym == NULL || !g_active)
+  if (sym == NULL || !g_active || !own_needs_heap_destroy(sym))
     return;
   memset(&v, 0, sizeof(v));
   v.sym = sym;
@@ -835,7 +843,7 @@ SC_FUNC void own_emit_destroy(symbol *sym)
     sc_need_json_rt = TRUE;
     pushreg(sPRI);
     own_emit_rt_call("__json_destroy", 1);
-  } else if ((sym->flags & flagSTRING) != 0) {
+  } else if ((sym->flags & flagSTRING) != 0 || sym->strict_type == stSTRING) {
     sc_need_slice_rt = TRUE;
     pushreg(sPRI);
     own_emit_rt_call("__str_free", 1);
@@ -885,39 +893,209 @@ SC_FUNC void own_emit_destroy(symbol *sym)
       pushreg(sPRI);
       own_emit_rt_call("__rt_heap_free", 1);
     }
-  } else {
+  } else if (sym->strict_type == stCLASS) {
     sc_need_slice_rt = TRUE;
     pushreg(sPRI);
     own_emit_rt_call("__rt_heap_free", 1);
   }
 }
 
-SC_FUNC void own_emit_clone_ex(int strict_type, int class_id, int is_slice, int is_string)
+static int own_class_in_visited(int cid, const int *visited, int nvisited)
+{
+  int i;
+  for (i = 0; i < nvisited; i++) {
+    if (visited[i] == cid)
+      return TRUE;
+  }
+  return FALSE;
+}
+
+static void own_emit_clone_class_rec(int class_id, int exact_class_id, int *visited, int nvisited);
+
+/* Deep-clone a single concrete class instance.
+ * Input:  PRI = src object handle (may be 0)
+ * Output: PRI = dst cloned object handle (or 0 if src == 0)
+ * Stack net change: 0
+ */
+static void own_emit_clone_concrete_class(class_info_t *cls, int *visited, int nvisited)
+{
+  int cells = (cls != NULL) ? (1 + cls->num_fields) : 1;
+  int fi;
+  int has_deep = FALSE;
+  int can_recurse = (cls != NULL && nvisited < 8 && !own_class_in_visited(cls->id, visited, nvisited));
+
+  sc_need_slice_rt = TRUE;
+  pushreg(sPRI);
+  ldconst((cell)cells, sPRI);
+  pushreg(sPRI);
+  own_call_slice_rt("__oop_clone", 2); /* PRI = dst (or 0 if src == 0) */
+
+  if (cls == NULL)
+    return;
+  for (fi = 0; fi < cls->num_fields; fi++) {
+    class_field_t *f = &cls->fields[fi];
+    if (f->is_string || f->strict_type == stSTRING || f->strict_type == stJSON ||
+        (can_recurse && f->strict_type == stCLASS && f->field_class_id > 0)) {
+      has_deep = TRUE;
+      break;
+    }
+  }
+  if (!has_deep)
+    return;
+
+  {
+    int lbl_null = getlabel();
+    int next_visited[16];
+    int next_nvisited = nvisited;
+    int vi;
+    if (next_nvisited > 15)
+      next_nvisited = 15;
+    for (vi = 0; vi < next_nvisited; vi++)
+      next_visited[vi] = visited[vi];
+    if (can_recurse && next_nvisited < 16)
+      next_visited[next_nvisited++] = cls->id;
+
+    jmp_eq0(lbl_null); /* if dst == 0, nothing to deep-clone */
+    for (fi = 0; fi < cls->num_fields; fi++) {
+      class_field_t *f = &cls->fields[fi];
+      int kind = 0;
+      if (f->is_string || f->strict_type == stSTRING)
+        kind = 1;
+      else if (f->strict_type == stJSON)
+        kind = 2;
+      else if (can_recurse && f->strict_type == stCLASS && f->field_class_id > 0)
+        kind = 3;
+      if (kind == 0)
+        continue;
+      {
+        int lbl_skip = getlabel();
+        int lbl_next = getlabel();
+        pushreg(sPRI);                                        /* stack: [dst] */
+        ldconst((cell)f->offset * (cell)sizeof(cell), sALT);  /* ALT = byte offset */
+        ob_add();                                             /* PRI = dst + byte offset */
+        dereference();                                        /* PRI = field handle */
+        jmp_eq0(lbl_skip);                                    /* if null handle, keep 0 */
+        if (kind == 1) {
+          pushreg(sPRI);
+          own_call_slice_rt("__str_clone", 1);
+        } else if (kind == 2) {
+          sc_need_json_rt = TRUE;
+          pushreg(sPRI);
+          own_call_slice_rt("__json_clone", 1);
+        } else {
+          own_emit_clone_class_rec(f->field_class_id, 0, next_visited, next_nvisited);
+        }
+        /* PRI = cloned field value; stack top = [dst] */
+        pushval((cell)f->offset);                             /* stack: [dst, offset] */
+        pushreg(sPRI);                                        /* stack: [dst, offset, new_val] */
+        own_call_slice_rt("__oop_set", 3);                    /* pops 3 args; PRI = dst */
+        jumplabel(lbl_next);
+        setlabel(lbl_skip);
+        popreg(sPRI);                                         /* stack: []; PRI = dst */
+        setlabel(lbl_next);
+      }
+    }
+    setlabel(lbl_null);
+  }
+}
+
+/* Deep-clone a class or interface handle with runtime polymorphic dispatch.
+ * Input:  PRI = src object handle (may be 0)
+ * Output: PRI = dst cloned object handle (or 0 if src == 0)
+ * Stack net change: 0
+ */
+static void own_emit_clone_class_rec(int class_id, int exact_class_id, int *visited, int nvisited)
+{
+  class_info_t *cls = oop_find_class_by_id(class_id);
+  class_info_t *cands[sMAX_CLASSES];
+  int ncands = 0;
+  int i;
+
+  if (exact_class_id > 0) {
+    class_info_t *ecls = oop_find_class_by_id(exact_class_id);
+    if (ecls != NULL && !ecls->is_interface) {
+      cands[ncands++] = ecls;
+    }
+  }
+  if (ncands == 0 && cls != NULL) {
+    int total = oop_get_class_count();
+    for (i = 0; i < total && ncands < sMAX_CLASSES; i++) {
+      class_info_t *sub = oop_get_class_at(i);
+      if (sub != NULL && !sub->is_interface && oop_is_subclass(sub->id, cls->id))
+        cands[ncands++] = sub;
+    }
+  }
+
+  if (ncands == 0) {
+    /* Interface with no concrete implementors in this program: handle can only be 0 */
+    return;
+  }
+  if (ncands == 1) {
+    own_emit_clone_concrete_class(cands[0], visited, nvisited);
+    return;
+  }
+
+  /* Polymorphic dispatch based on runtime class_id stored at [src + 0] */
+  {
+    int lbl_done = getlabel();
+    jmp_eq0(lbl_done);      /* if src == 0, return 0 in PRI with clean stack */
+    pushreg(sPRI);          /* stack: [src] */
+    dereference();          /* PRI = runtime class_id */
+    pushreg(sPRI);
+    popreg(sALT);           /* ALT = runtime class_id */
+    for (i = 0; i < ncands; i++) {
+      int lbl_next = getlabel();
+      ldconst((cell)cands[i]->id, sPRI);
+      ob_eq();
+      jmp_eq0(lbl_next);
+      popreg(sPRI);         /* stack: [], PRI = src */
+      own_emit_clone_concrete_class(cands[i], visited, nvisited);
+      jumplabel(lbl_done);
+      setlabel(lbl_next);
+    }
+    popreg(sPRI);           /* fallback: stack: [], PRI = src */
+    if (cls != NULL && !cls->is_interface) {
+      own_emit_clone_concrete_class(cls, visited, nvisited);
+    } else {
+      ldconst(0, sPRI);
+    }
+    setlabel(lbl_done);
+  }
+}
+
+SC_FUNC void own_emit_clone_ex(int strict_type, int class_id, int exact_class_id,
+                               int is_slice, int is_string, int is_cstr)
 {
   if (strict_type == stJSON) {
     sc_need_slice_rt = TRUE;
     sc_need_json_rt = TRUE;
+    pushreg(sPRI);
     own_call_slice_rt("__json_clone", 1);
   } else if (is_slice) {
     sc_need_slice_rt = TRUE;
-    own_call_slice_rt("__slice_clone", 1);
-  } else if (strict_type == stCLASS) {
-    class_info_t *cls = oop_find_class_by_id(class_id);
-    int cells = (cls != NULL) ? (1 + cls->num_fields) : 1;
-    sc_need_slice_rt = TRUE;
-    ldconst((cell)cells, sPRI);
     pushreg(sPRI);
-    own_call_slice_rt("__oop_clone", 2);
-  } else {
-    (void)is_string;
+    own_call_slice_rt("__slice_clone", 1);
+  } else if (is_string || strict_type == stSTRING) {
     sc_need_slice_rt = TRUE;
+    pushreg(sPRI);
     own_call_slice_rt("__str_clone", 1);
+  } else if (is_cstr) {
+    sc_need_slice_rt = TRUE;
+    pushreg(sPRI);
+    own_call_slice_rt("__str_from_cstr", 1);
+  } else if (strict_type == stCLASS) {
+    int visited[16];
+    sc_need_slice_rt = TRUE;
+    own_emit_clone_class_rec(class_id, exact_class_id, visited, 0);
+  } else {
+    /* Scalar / value type (int, float, bool, any, tagged scalar, Task):
+     * value is already evaluated in PRI; copy-by-value needs no heap allocation. */
   }
 }
 
 SC_FUNC void own_emit_clone(int strict_type, int class_id)
 {
-  own_emit_clone_ex(strict_type, class_id, FALSE, strict_type == stSTRING);
+  own_emit_clone_ex(strict_type, class_id, 0, FALSE, strict_type == stSTRING, FALSE);
 }
 
 SC_FUNC void own_scope_cleanup(int level)
@@ -954,14 +1132,16 @@ SC_FUNC void own_scope_cleanup(int level)
       if (!match)
         continue;
       if (e->own_mode == owOWNED && e->state == OWN_ST_LIVE) {
-        if (need_save_pri && !saved) {
-          pushreg(sPRI);
-          saved = TRUE;
+        if (own_needs_heap_destroy(e->sym)) {
+          if (need_save_pri && !saved) {
+            pushreg(sPRI);
+            saved = TRUE;
+          }
+          own_emit_destroy(e->sym);
+          destroyed_any = TRUE;
         }
-        own_emit_destroy(e->sym);
         e->state = OWN_ST_DESTROYED;
         e->move_line = fline;
-        destroyed_any = TRUE;
       }
     }
     if (destroyed_any && !need_save_pri && sc_status == statWRITE)
@@ -990,7 +1170,7 @@ SC_FUNC void own_scope_cleanup_jump(int min_level, int save_pri)
     own_entry_t *e = &g_entries[i];
     if (e->scope < min_level)
       continue;
-    if (e->own_mode == owOWNED && e->state == OWN_ST_LIVE) {
+    if (e->own_mode == owOWNED && e->state == OWN_ST_LIVE && own_needs_heap_destroy(e->sym)) {
       if (save_pri && !saved) {
         pushreg(sPRI);
         saved = TRUE;

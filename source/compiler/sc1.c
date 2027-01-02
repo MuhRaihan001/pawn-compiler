@@ -7888,7 +7888,7 @@ static void statement(int *lastindent,int allow_decl)
           if (sc_status!=statSKIP)
             markusage(fsym,uREAD);
         }
-      } else {
+      } else if (sc_last_expr_strict_type==stCLASS) {
         if (sc_last_expr_strict_type==stCLASS && sc_last_expr_class_id>0) {
           class_info_t *dcls=oop_find_class_by_id(sc_last_expr_class_id);
           if (dcls!=NULL && oop_has_any_dtor(dcls)) {

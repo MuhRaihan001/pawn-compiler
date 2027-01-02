@@ -688,7 +688,7 @@ Ownership menentukan variabel mana yang bertanggung jawab atas sebuah resource (
 | `<borrowed, mut>` | Pinjaman eksklusif yang boleh mengubah |
 | `&mut value` | Membuat pinjaman yang boleh mengubah |
 | `move(value)` | Memindahkan kepemilikan. Variabel asal tidak boleh dipakai lagi |
-| `clone(value)` | Membuat salinan (hanya untuk `json` dan `string`) |
+| `clone(value)` | Membuat salinan independen (mendukung semua tipe: `json`, `string`, slice, class/interface, serta tipe nilai seperti `int`, `float`, `bool`, `any`) |
 | `delete value` | Menghapus resource |
 
 ### Aturan scope
@@ -812,7 +812,6 @@ stock ShutdownStore() {
 ### Batasan
 
 - Anotasi ownership pada field class belum didukung.
-- `clone()` hanya tersedia untuk `json` dan `string`.
 - Native function yang menerima resource by-reference memerlukan kontrak ownership.
 
 ## 8. Inline function bersarang

@@ -1,0 +1,6 @@
+{
+  'test_type': 'runtime',
+  'output': """OwnershipCloneAll OK
+ownership_clone_all.amx returns 0""",
+  'should_fail': False
+}

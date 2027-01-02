@@ -69,7 +69,7 @@ SC_FUNC void own_note_at(const char *message, int line, int is_help);
 SC_FUNC symbol *own_find_runtime(const char *name);
 SC_FUNC void    own_emit_destroy(symbol *sym);
 SC_FUNC void    own_emit_clone(int strict_type, int class_id);
-SC_FUNC void    own_emit_clone_ex(int strict_type, int class_id, int is_slice, int is_string);
+SC_FUNC void    own_emit_clone_ex(int strict_type, int class_id, int exact_class_id, int is_slice, int is_string, int is_cstr);
 
 #ifdef __cplusplus
 }

@@ -2746,27 +2746,37 @@ static int primary(value *lval)
       if (strcmp(st,"clone")==0 && matchtoken('(')) {
         value vc={0};
         int lv=hier14(&vc);
+        int is_cstr=FALSE;
+        int out_tag, out_is_slice, out_is_string, out_stype, out_cid, out_ecid;
         needtoken(')');
-        if (vc.own_sym!=NULL) {
+        if (vc.own_sym!=NULL)
           own_check_clone(vc.own_sym);
-        } else if (vc.strict_type==stCLASS) {
-          class_info_t *ccls=oop_find_class_by_id(vc.class_id);
-          if (ccls==NULL || ccls->is_interface)
-            error(314);
-        } else if (vc.strict_type!=stJSON && !vc.is_string && !vc.is_slice) {
+        if (vc.ident==iLABEL || vc.ident==iFUNCTN || vc.ident==iREFFUNC) {
           error(314);
+        } else if (vc.ident==iARRAY || vc.ident==iREFARRAY) {
+          if (vc.constval<0 || (vc.tag==0 && (vc.sym==NULL || vc.sym->dim.array.level==0))) {
+            is_cstr=TRUE;
+          } else {
+            error(314);
+          }
         }
         if (lv)
           rvalue(&vc);
-        pushreg(sPRI);
-        own_emit_clone_ex(vc.strict_type,vc.class_id,vc.is_slice,vc.is_string);
+        own_emit_clone_ex(vc.strict_type,vc.class_id,vc.exact_class_id,vc.is_slice,vc.is_string,is_cstr);
+        out_tag = is_cstr ? 0 : vc.tag;
+        out_is_slice = is_cstr ? FALSE : vc.is_slice;
+        out_is_string = is_cstr ? TRUE : vc.is_string;
+        out_stype = is_cstr ? stSTRING : vc.strict_type;
+        out_cid = is_cstr ? 0 : vc.class_id;
+        out_ecid = is_cstr ? 0 : vc.exact_class_id;
         clear_value(lval);
         lval->ident=iEXPRESSION;
-        lval->tag=vc.tag;
-        lval->is_slice=vc.is_slice;
-        lval->is_string=vc.is_string;
-        lval->strict_type=vc.strict_type;
-        lval->class_id=vc.class_id;
+        lval->tag=out_tag;
+        lval->is_slice=(char)out_is_slice;
+        lval->is_string=(char)out_is_string;
+        lval->strict_type=(char)out_stype;
+        lval->class_id=out_cid;
+        lval->exact_class_id=out_ecid;
         lval->own_expr=oexCLONE;
         lval->own_sym=NULL;
         if (vc.sym!=NULL)
