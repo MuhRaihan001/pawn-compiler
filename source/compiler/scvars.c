@@ -138,6 +138,8 @@ SC_VDEFINE int sc_pending_own_mut = FALSE;
 SC_VDEFINE int sc_pending_own_const = FALSE;
 SC_VDEFINE int sc_in_own_loop = 0;
 SC_VDEFINE int sc_cur_class_id = 0;
+SC_VDEFINE int sc_expect_slice = FALSE;
+SC_VDEFINE int sc_expect_slice_tag = 0;
 
 SC_VDEFINE char sc_namespace[sNAMEMAX+1] = "";
 SC_VDEFINE int sc_namespace_depth = 0;

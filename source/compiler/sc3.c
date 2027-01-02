@@ -1266,10 +1266,18 @@ static int hier14(value *lval1)
     } else {
       /* if direct fetch and simple assignment: no "push"
        * and "pop" needed -> call hier14() directly, */
+      int saved_es = sc_expect_slice;
+      int saved_est = sc_expect_slice_tag;
+      if (lval1->is_slice) {
+        sc_expect_slice = TRUE;
+        sc_expect_slice_tag = lval1->tag;
+      }
       if (hier14(&lval2))
         rvalue(&lval2);               /* instead of plnge2(). */
       else if (lval2.ident==iVARIABLE)
         lval2.ident=iEXPRESSION;      /* mark as "rvalue" if it is not an "lvalue" */
+      sc_expect_slice = saved_es;
+      sc_expect_slice_tag = saved_est;
       checkfunction(&lval2);
       /* check whether lval2 and lval3 (old lval1) refer to the same variable */
       if (lval2.ident==iVARIABLE && lval3.ident==lval2.ident && lval3.sym==lval2.sym) {
@@ -2190,6 +2198,322 @@ restart:
           lvalue=TRUE;
           goto restart;
         }
+      } else if (lval1->is_slice) {
+        int elem_tag = lval1->tag;
+        value orig_lval = *lval1;
+        int can_store = (lvalue && (orig_lval.ident == iVARIABLE || orig_lval.ident == iREFERENCE));
+        int save_addr = (lvalue && orig_lval.ident == iARRAYCELL);
+        sc_need_slice_rt = TRUE;
+        if (strcmp(mname, "len") == 0 && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_read(cursym);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);
+          call_slice_rt("__slice_len", 1);
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = 0;
+          lval1->strict_type = stINT;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "cap") == 0 && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_read(cursym);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);
+          call_slice_rt("__slice_cap", 1);
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = 0;
+          lval1->strict_type = stINT;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if ((strcmp(mname, "isEmpty") == 0 || strcmp(mname, "empty") == 0) && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_read(cursym);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);
+          call_slice_rt("__slice_len", 1);
+          lneg();
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = pc_addtag("bool");
+          lval1->strict_type = stBOOL;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "first") == 0 && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_read(cursym);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);
+          ldconst(0, sPRI);
+          pushreg(sPRI);
+          call_slice_rt("__slice_idx", 2);
+          dereference();
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "last") == 0 && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_read(cursym);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);        /* arg 2 of __slice_idx: s */
+          pushreg(sPRI);        /* arg 1 of __slice_len: s */
+          call_slice_rt("__slice_len", 1);
+          addconst(-1);         /* len - 1 (or -1 if empty -> bounds error) */
+          pushreg(sPRI);        /* arg 1 of __slice_idx: len - 1 */
+          call_slice_rt("__slice_idx", 2);
+          dereference();
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "clone") == 0 && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_clone(cursym);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);
+          call_slice_rt("__slice_clone", 1);
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lval1->is_slice = TRUE;
+          lval1->own_expr = oexCLONE;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if ((strcmp(mname, "push") == 0 || strcmp(mname, "append") == 0) && matchtoken('(')) {
+          int count = 0;
+          int saved_es = sc_expect_slice;
+          int saved_est = sc_expect_slice_tag;
+          sc_expect_slice = FALSE;
+          sc_expect_slice_tag = 0;
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_mutate(cursym);
+          if (orig_lval.sym != NULL && (orig_lval.sym->usage & uCONST) != 0)
+            error(22);
+          if (save_addr)
+            pushreg(sPRI);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);        /* slice handle (last arg of __slice_append_rev) */
+          do {
+            value velem = {0};
+            if (hier14(&velem))
+              rvalue(&velem);
+            if (elem_tag != 0)
+              check_tagmismatch(elem_tag, velem.tag, TRUE, -1);
+            pushreg(sPRI);
+            count++;
+          } while (matchtoken(','));
+          needtoken(')');
+          sc_expect_slice = saved_es;
+          sc_expect_slice_tag = saved_est;
+          ldconst(count, sPRI);
+          pushreg(sPRI);
+          call_slice_rt("__slice_append_rev", count + 2);
+          if (save_addr) {
+            popreg(sALT);
+            store(&orig_lval);
+          } else if (can_store) {
+            store(&orig_lval);
+          }
+          if (orig_lval.sym != NULL)
+            markusage(orig_lval.sym, uWRITTEN);
+          pc_sideeffect = TRUE;
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lval1->is_slice = TRUE;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "pop") == 0 && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_mutate(cursym);
+          if (orig_lval.sym != NULL && (orig_lval.sym->usage & uCONST) != 0)
+            error(22);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);        /* stack: [s] */
+          pushreg(sPRI);        /* stack: [s, s] (arg 2 of __slice_idx) */
+          pushreg(sPRI);        /* stack: [s, s, s] (arg 1 of __slice_len) */
+          call_slice_rt("__slice_len", 1);
+          addconst(-1);         /* len - 1 (-1 on nil/empty -> bounds err) */
+          pushreg(sPRI);        /* stack: [s, s, len - 1] */
+          call_slice_rt("__slice_idx", 2);
+          dereference();        /* PRI = popped value; stack: [s] */
+          popreg(sALT);         /* ALT = s; stack: [] */
+          pushreg(sPRI);        /* stack: [val]; ALT = s */
+          ldconst((cell)sizeof(cell), sPRI);
+          ob_add();             /* PRI = s + cb */
+          pushreg(sPRI);        /* stack: [val, s + cb] */
+          dereference();        /* PRI = len */
+          addconst(-1);         /* PRI = len - 1 */
+          popreg(sALT);         /* ALT = s + cb; stack: [val] */
+          stgwrite("\tstor.i\n");
+          code_idx += opcodes(1);
+          popreg(sPRI);         /* PRI = val; stack: [] */
+          if (orig_lval.sym != NULL)
+            markusage(orig_lval.sym, uWRITTEN);
+          pc_sideeffect = TRUE;
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "clear") == 0 && matchtoken('(')) {
+          int lbl_done = getlabel();
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_mutate(cursym);
+          if (orig_lval.sym != NULL && (orig_lval.sym->usage & uCONST) != 0)
+            error(22);
+          if (lvalue)
+            rvalue(lval1);
+          jmp_eq0(lbl_done);    /* if s == 0, nothing to clear */
+          pushreg(sPRI);        /* stack: [s] */
+          ldconst((cell)sizeof(cell), sALT);
+          ob_add();             /* PRI = s + cb */
+          pushreg(sPRI);
+          popreg(sALT);         /* ALT = s + cb */
+          ldconst(0, sPRI);     /* PRI = 0 */
+          stgwrite("\tstor.i\n");
+          code_idx += opcodes(1);
+          popreg(sPRI);         /* PRI = s */
+          setlabel(lbl_done);
+          if (orig_lval.sym != NULL)
+            markusage(orig_lval.sym, uWRITTEN);
+          pc_sideeffect = TRUE;
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lval1->is_slice = TRUE;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "reserve") == 0 && matchtoken('(')) {
+          value vcap = {0};
+          int saved_es = sc_expect_slice;
+          int saved_est = sc_expect_slice_tag;
+          sc_expect_slice = FALSE;
+          sc_expect_slice_tag = 0;
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_mutate(cursym);
+          if (orig_lval.sym != NULL && (orig_lval.sym->usage & uCONST) != 0)
+            error(22);
+          if (save_addr)
+            pushreg(sPRI);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);        /* arg 2: s */
+          if (hier14(&vcap))
+            rvalue(&vcap);
+          needtoken(')');
+          sc_expect_slice = saved_es;
+          sc_expect_slice_tag = saved_est;
+          pushreg(sPRI);        /* arg 1: min_cap */
+          call_slice_rt("__slice_reserve", 2);
+          if (save_addr) {
+            popreg(sALT);
+            store(&orig_lval);
+          } else if (can_store) {
+            store(&orig_lval);
+          }
+          if (orig_lval.sym != NULL)
+            markusage(orig_lval.sym, uWRITTEN);
+          pc_sideeffect = TRUE;
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lval1->is_slice = TRUE;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if ((strcmp(mname, "shrink") == 0 || strcmp(mname, "shrink_to_fit") == 0) && matchtoken('(')) {
+          needtoken(')');
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_mutate(cursym);
+          if (orig_lval.sym != NULL && (orig_lval.sym->usage & uCONST) != 0)
+            error(22);
+          if (save_addr)
+            pushreg(sPRI);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);
+          call_slice_rt("__slice_shrink", 1);
+          if (save_addr) {
+            popreg(sALT);
+            store(&orig_lval);
+          } else if (can_store) {
+            store(&orig_lval);
+          }
+          if (orig_lval.sym != NULL)
+            markusage(orig_lval.sym, uWRITTEN);
+          pc_sideeffect = TRUE;
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = elem_tag;
+          lval1->is_slice = TRUE;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else if (strcmp(mname, "copyFrom") == 0 && matchtoken('(')) {
+          value vsrc = {0};
+          int saved_es = sc_expect_slice;
+          int saved_est = sc_expect_slice_tag;
+          if (cursym != NULL && cursym->own_mode != owNONE)
+            own_check_mutate(cursym);
+          if (orig_lval.sym != NULL && (orig_lval.sym->usage & uCONST) != 0)
+            error(22);
+          if (lvalue)
+            rvalue(lval1);
+          pushreg(sPRI);        /* arg 2: dst */
+          sc_expect_slice = TRUE;
+          sc_expect_slice_tag = elem_tag;
+          if (hier14(&vsrc))
+            rvalue(&vsrc);
+          needtoken(')');
+          sc_expect_slice = saved_es;
+          sc_expect_slice_tag = saved_est;
+          pushreg(sPRI);        /* arg 1: src */
+          call_slice_rt("__slice_copy", 2);
+          if (orig_lval.sym != NULL)
+            markusage(orig_lval.sym, uWRITTEN);
+          pc_sideeffect = TRUE;
+          clear_value(lval1);
+          lval1->ident = iEXPRESSION;
+          lval1->tag = 0;
+          lval1->strict_type = stINT;
+          lvalue = FALSE;
+          cursym = NULL;
+          goto restart;
+        } else {
+          error(17, mname);
+          return FALSE;
+        }
       } else {
         error(29);
         return FALSE;
@@ -2652,19 +2976,49 @@ static int primary(value *lval)
       if (strcmp(st,"make")==0 && matchtoken('(')) {
         int elem_tag=pc_addtag(NULL);
         value vlen,vcap;
+        int saved_es=sc_expect_slice, saved_est=sc_expect_slice_tag;
         sc_need_slice_rt=TRUE;
-        needtoken('[');
-        needtoken(']');
-        if (elem_tag==0 && matchtoken(tSYMBOL)) {
+        sc_expect_slice=FALSE;
+        sc_expect_slice_tag=0;
+        if (matchtoken('[')) {
+          /* Legacy Go-style: make([]T, len [, cap]) */
+          needtoken(']');
+          if (elem_tag==0 && matchtoken(tSYMBOL)) {
+            char *tstr;
+            cell tval;
+            tokeninfo(&tval,&tstr);
+            if (strcmp(tstr,"float")==0) {
+              elem_tag=pc_addtag("Float");
+            } else if (strcmp(tstr,"bool")==0) {
+              elem_tag=pc_addtag("bool");
+            } else if (strcmp(tstr,"int")!=0 && strcmp(tstr,"any")!=0 && strcmp(tstr,"cell")!=0 && strcmp(tstr,"_")!=0) {
+              constvalue *tcv=find_constval(&tagname_tab,tstr,0);
+              if (tcv!=NULL)
+                elem_tag=(int)tcv->value;
+            } /* if */
+          } /* if */
+        } else if (matchtoken(tSYMBOL)) {
+          /* Readable modern syntax: make(T[], len [, cap]) */
           char *tstr;
           cell tval;
           tokeninfo(&tval,&tstr);
-          if (strcmp(tstr,"int")!=0 && strcmp(tstr,"cell")!=0 && strcmp(tstr,"_")!=0) {
-            constvalue *tcv=find_constval(&tagname_tab,tstr,0);
-            if (tcv!=NULL)
-              elem_tag=(int)tcv->value;
+          if (elem_tag==0) {
+            if (strcmp(tstr,"float")==0) {
+              elem_tag=pc_addtag("Float");
+            } else if (strcmp(tstr,"bool")==0) {
+              elem_tag=pc_addtag("bool");
+            } else if (strcmp(tstr,"int")!=0 && strcmp(tstr,"any")!=0 && strcmp(tstr,"cell")!=0 && strcmp(tstr,"_")!=0) {
+              constvalue *tcv=find_constval(&tagname_tab,tstr,0);
+              if (tcv!=NULL)
+                elem_tag=(int)tcv->value;
+            } /* if */
           } /* if */
-        } /* if */
+          needtoken('[');
+          needtoken(']');
+        } else {
+          needtoken('[');
+          needtoken(']');
+        }
         needtoken(',');
         if (hier14(&vlen))
           rvalue(&vlen);
@@ -2679,11 +3033,56 @@ static int primary(value *lval)
           needtoken(')');
           call_slice_rt("__slice_make1",1);
         } /* if */
+        sc_expect_slice=saved_es;
+        sc_expect_slice_tag=saved_est;
         lval->ident=iEXPRESSION;
         lval->tag=elem_tag;
         lval->is_slice=TRUE;
+        lval->own_expr=oexFRESH;
         return FALSE;
       } /* if */
+      if (strcmp(st,"slice")==0 && matchtoken('(')) {
+        int count=0, first_tag=0;
+        int saved_es=sc_expect_slice, saved_est=sc_expect_slice_tag;
+        sc_need_slice_rt=TRUE;
+        sc_expect_slice=FALSE;
+        sc_expect_slice_tag=0;
+        if (matchtoken(')')) {
+          ldconst(0,sPRI);
+        } else {
+          do {
+            value velem={0};
+            if (matchtoken(')')) {
+              lexpush();
+              break;
+            }
+            if (hier14(&velem))
+              rvalue(&velem);
+            if (count==0)
+              first_tag=velem.tag;
+            else if (first_tag!=0)
+              check_tagmismatch(first_tag,velem.tag,TRUE,-1);
+            pushreg(sPRI);
+            count++;
+          } while (matchtoken(','));
+          needtoken(')');
+          if (count==0) {
+            ldconst(0,sPRI);
+          } else {
+            ldconst(count,sPRI);
+            pushreg(sPRI);
+            call_slice_rt("__slice_lit_rev",count+1);
+          }
+        }
+        sc_expect_slice=saved_es;
+        sc_expect_slice_tag=saved_est;
+        clear_value(lval);
+        lval->ident=iEXPRESSION;
+        lval->tag=first_tag;
+        lval->is_slice=TRUE;
+        lval->own_expr=oexFRESH;
+        return FALSE;
+      } /* if (slice) */
       if (strcmp(st,"append")==0 && matchtoken('(')) {
         value vs,velem;
         int count=0;
@@ -3530,7 +3929,10 @@ static int primary(value *lval)
       if (matchtoken('{')) {
         /* Go-style slice literal []{ ... } */
         int count=0;
+        int saved_es=sc_expect_slice, saved_est=sc_expect_slice_tag;
         sc_need_slice_rt=TRUE;
+        sc_expect_slice=FALSE;
+        sc_expect_slice_tag=0;
         if (matchtoken('}')) {
           ldconst(0,sPRI);
         } else {
@@ -3546,9 +3948,23 @@ static int primary(value *lval)
           pushreg(sPRI);
           call_slice_rt("__slice_lit_rev",count+1);
         } /* if */
+        sc_expect_slice=saved_es;
+        sc_expect_slice_tag=saved_est;
         lval->ident=iEXPRESSION;
         lval->tag=0;
         lval->is_slice=TRUE;
+        lval->own_expr=oexFRESH;
+        return FALSE;
+      } else if (sc_expect_slice) {
+        /* Readable empty slice literal [] when target expects a slice */
+        int expect_tag=sc_expect_slice_tag;
+        sc_need_slice_rt=TRUE;
+        ldconst(0,sPRI);
+        clear_value(lval);
+        lval->ident=iEXPRESSION;
+        lval->tag=expect_tag;
+        lval->is_slice=TRUE;
+        lval->own_expr=oexFRESH;
         return FALSE;
       } else {
         /* Empty JSON array literal [] */
@@ -3560,6 +3976,43 @@ static int primary(value *lval)
         lval->strict_type=stJSON;
         return FALSE;
       } /* if */
+    } else if (sc_expect_slice) {
+      /* Readable slice literal [ elem1, elem2, ... ] when target expects a slice */
+      int count=0;
+      int expect_tag=sc_expect_slice_tag;
+      int saved_es=sc_expect_slice, saved_est=sc_expect_slice_tag;
+      sc_need_slice_rt=TRUE;
+      sc_expect_slice=FALSE;
+      sc_expect_slice_tag=0;
+      do {
+        value velem={0};
+        if (matchtoken(']')) {
+          lexpush();
+          break;
+        }
+        if (hier14(&velem))
+          rvalue(&velem);
+        if (expect_tag!=0)
+          check_tagmismatch(expect_tag,velem.tag,TRUE,-1);
+        pushreg(sPRI);
+        count++;
+      } while (matchtoken(','));
+      needtoken(']');
+      sc_expect_slice=saved_es;
+      sc_expect_slice_tag=saved_est;
+      if (count==0) {
+        ldconst(0,sPRI);
+      } else {
+        ldconst(count,sPRI);
+        pushreg(sPRI);
+        call_slice_rt("__slice_lit_rev",count+1);
+      }
+      clear_value(lval);
+      lval->ident=iEXPRESSION;
+      lval->tag=expect_tag;
+      lval->is_slice=TRUE;
+      lval->own_expr=oexFRESH;
+      return FALSE;
     } else {
       /* Non-empty JSON array literal [ elem1, elem2, ... ] */
       sc_need_slice_rt=TRUE;
@@ -4108,7 +4561,15 @@ static int nesting=0;
         arglist[argpos]=ARG_DONE; /* flag argument as "present" */
         if (arg[argidx].ident!=0 && arg[argidx].numtags==1)
           lval.cmptag=arg[argidx].tags[0];  /* set the expected tag, if any */
-        lvalue=hier14(&lval);
+        {
+          int saved_es=sc_expect_slice;
+          int saved_est=sc_expect_slice_tag;
+          sc_expect_slice=(arg[argidx].ident!=0 && arg[argidx].is_slice);
+          sc_expect_slice_tag=(sc_expect_slice && arg[argidx].numtags==1) ? arg[argidx].tags[0] : 0;
+          lvalue=hier14(&lval);
+          sc_expect_slice=saved_es;
+          sc_expect_slice_tag=saved_est;
+        }
         if (has_varargs && arg[argidx].ident==iREFARRAY && arg[argidx+1].ident==iVARARGS &&
             lval.ident==iARRAY && lval.sym==NULL && lval.constval<0 && !lval.is_string) {
           if (is_local_call_fmt) {
@@ -4272,6 +4733,8 @@ static int nesting=0;
               error(35,argidx+1); /* argument type mismatch */
             if (lvalue)
               rvalue(&lval);      /* get value (direct or indirect) */
+            if (arg[argidx].own_mode!=owNONE || lval.own_expr!=oexNONE)
+              own_check_call_arg(&arg[argidx],lval.own_expr,lval.own_sym,lval.strict_type,(lval.is_string || lval.is_slice));
           } /* if */
           /* otherwise, the expression result is already in PRI */
           assert(arg[argidx].numtags>0);

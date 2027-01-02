@@ -618,61 +618,96 @@ main() {
 
 Slice adalah daftar yang panjangnya dapat bertambah saat program berjalan. Cocok untuk data yang jumlahnya belum diketahui, seperti daftar transaksi.
 
+### Sintaks modern (direkomendasikan)
+
 | Sintaks | Fungsi |
 | --- | --- |
-| `new []nama` | Deklarasi slice |
-| `[]{...}` | Slice berisi nilai awal |
-| `make([]T, len)` | Membuat slice dengan panjang tertentu |
-| `make([]T, len, cap)` | Membuat slice dengan panjang dan kapasitas |
-| `append(s, value)` | Menambah elemen |
-| `len(s)` | Panjang: jumlah elemen saat ini |
-| `cap(s)` | Kapasitas: ruang yang sudah disiapkan |
-| `s = reserve(s, min_cap)` | Menyiapkan kapasitas minimum agar tidak sering realokasi |
-| `s = shrink_to_fit(s)` | Menyamakan kapasitas dengan panjang dan membebaskan sisanya |
-| `copy(dst, src)` | Menyalin elemen |
+| `new nama: int[]` / `float[]` / `bool[]` / `any[]` | Deklarasi slice bertipe (mendukung `<owned>` dan `<borrowed>`) |
+| `new nama: int[] = [10, 20, 30]` / `[]` | Inisialisasi slice dengan literal array |
+| `new nama = slice(10, 20, 30)` / `slice()` | Membuat slice dengan inferensi tipe otomatis |
+| `make(int[], len)` / `make(int[], len, cap)` | Membuat slice dengan panjang dan kapasitas awal |
+| `s.push(value, ...)` | Menambah satu atau lebih elemen langsung ke `s` |
+| `s.pop()` | Menghapus dan mengembalikan elemen terakhir |
+| `s.clear()` | Mengosongkan elemen tanpa membebaskan kapasitas |
+| `s.len()` / `s.cap()` / `s.isEmpty()` | Panjang, kapasitas, dan cek apakah kosong |
+| `s.first()` / `s.last()` | Mengambil elemen pertama atau terakhir |
+| `s.reserve(min_cap)` | Menyiapkan kapasitas minimum secara langsung |
+| `s.shrink()` | Menyamakan kapasitas dengan panjang (`shrink_to_fit`) |
+| `s.clone()` | Membuat salinan independen (`<owned>`-compatible) |
+| `dst.copyFrom(src)` | Menyalin elemen dari `src` ke `dst` |
 | `s[start:end]` | Mengambil sub-slice |
 
-Slice dapat menjadi parameter dan nilai kembalian fungsi.
+Slice dapat menjadi parameter (`fn(items: int[])`) dan nilai kembalian fungsi (`fn(): int[]` atau `fn(): int[]<owned>`).
 
-### Menambah elemen
+### Sintaks klasik (tetap didukung)
+
+Sintaks gaya Go sebelumnya tetap didukung penuh untuk kompatibilitas mundur:
+
+| Sintaks | Padanan modern |
+| --- | --- |
+| `new []nama`, `new Float:[]nama` | `new nama: int[]`, `new nama: float[]` |
+| `[]{1, 2, 3}`, `[]{}` | `[1, 2, 3]`, `[]`, `slice(1, 2, 3)` |
+| `make([]T, len[, cap])` | `make(T[], len[, cap])` |
+| `s = append(s, val)` | `s.push(val)` |
+| `len(s)`, `cap(s)` | `s.len()`, `s.cap()` |
+| `s = reserve(s, min_cap)` | `s.reserve(min_cap)` |
+| `s = shrink_to_fit(s)` | `s.shrink()` |
+| `copy(dst, src)` | `dst.copyFrom(src)` |
+| `stock Sum([]s)`, `stock []MakeRange(n)` | `stock Sum(s: int[])`, `stock MakeRange(n: int): int[]` |
+
+### Menambah dan mengelola elemen
 
 ```pawn
-main() {
-    new []transactions = []{120000, 75000, 250000};
-
-    transactions = append(transactions, 50000);
-    transactions = append(transactions, 90000);
-
+stock Sum(items: int[]): int {
     new total = 0;
-
-    for (new i = 0; i < len(transactions); i++) {
-        total += transactions[i];
+    for (new i = 0; i < items.len(); i++) {
+        total += items[i];
     }
+    return total;
+}
 
-    assert(len(transactions) == 5);
-    assert(total == 585000);
+main() {
+    new transactions: int[] = [120000, 75000, 250000];
+
+    transactions.push(50000);
+    transactions.push(90000);
+
+    assert(transactions.len() == 5);
+    assert(transactions.first() == 120000);
+    assert(transactions.last() == 90000);
+    assert(Sum(transactions) == 585000);
+
+    new lastTx: int = transactions.pop();
+    assert(lastTx == 90000);
+    assert(transactions.len() == 4);
 }
 ```
 
-### Sub-slice
+### Sub-slice, ownership, dan clone
 
-**Perhatian:** sub-slice berbagi memori dengan slice asal. Mengubah elemen sub-slice juga mengubah slice asal.
+**Perhatian:** sub-slice berbagi memori dengan slice asal. Mengubah elemen sub-slice juga mengubah slice asal. Gunakan `.clone()` untuk membuat salinan yang benar-benar terpisah.
 
 ```pawn
 main() {
-    new []values = make([]int, 3, 8);
+    new values: int[]<owned> = make(int[], 3, 8);
 
     values[0] = 10;
     values[1] = 20;
     values[2] = 30;
 
-    new []middle = values[1:3];
+    new middle: int[] = values[1:3];
     middle[0] = 99;
 
     // Sub-slice berbagi backing storage dengan values.
     assert(values[1] == 99);
-    assert(len(values) == 3);
-    assert(cap(values) == 8);
+    assert(values.len() == 3);
+    assert(values.cap() == 8);
+
+    // Clone menghasilkan salinan independen.
+    new independent: int[]<owned> = values.clone();
+    independent.push(40);
+    assert(values.len() == 3);
+    assert(independent.len() == 4);
 }
 ```
 

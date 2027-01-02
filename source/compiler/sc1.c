@@ -575,11 +575,12 @@ static int strict_or_class_from_name(const char *name, int *out_class_id)
   return stNONE;
 }
 
-/* Helper to check for "name: strict_type" when lex() just returned tLABEL.
+/* Helper to check for "name: strict_type" (or "name: strict_type[]" when out_is_slice != NULL)
+ * when lex() just returned tLABEL.
  * If the next token is a built-in strict type or class name, fills out_name/out_tag/out_is_string/out_stype/out_class_id
- * and returns TRUE. Otherwise pushes back the lookahead token and returns FALSE.
+ * (and out_is_slice if followed by "[]") and returns TRUE. Otherwise pushes back the lookahead token and returns FALSE.
  */
-static int try_parse_label_strict_type(const char *labelname, char *out_name, int *out_tag, int *out_is_string, int *out_stype, int *out_class_id)
+static int try_parse_label_strict_type_ex(const char *labelname, char *out_name, int *out_tag, int *out_is_string, int *out_stype, int *out_class_id, int *out_is_slice)
 {
   cell val2;
   char *str2;
@@ -598,6 +599,14 @@ static int try_parse_label_strict_type(const char *labelname, char *out_name, in
       } else {
         apply_strict_type(st, out_tag, out_is_string);
       }
+      if (out_is_slice != NULL && matchtoken('[')) {
+        needtoken(']');
+        *out_is_slice = TRUE;
+        *out_is_string = FALSE;
+        *out_stype = stNONE;
+        *out_class_id = 0;
+        sc_need_slice_rt = TRUE;
+      }
       return TRUE;
     }
   }
@@ -605,8 +614,15 @@ static int try_parse_label_strict_type(const char *labelname, char *out_name, in
   return FALSE;
 }
 
-/* Helper to check for optional " : strict_type" (with space before colon) after symbol name. */
-static void try_parse_colon_strict_type(int *tag, int *is_string, int *stype, int *out_class_id)
+static int try_parse_label_strict_type(const char *labelname, char *out_name, int *out_tag, int *out_is_string, int *out_stype, int *out_class_id)
+{
+  return try_parse_label_strict_type_ex(labelname, out_name, out_tag, out_is_string, out_stype, out_class_id, NULL);
+}
+
+/* Helper to check for optional " : strict_type" (or " : strict_type[]" when out_is_slice != NULL)
+ * with space before colon after symbol name.
+ */
+static void try_parse_colon_strict_type_ex(int *tag, int *is_string, int *stype, int *out_class_id, int *out_is_slice)
 {
   if (*tag == 0 && !(*is_string) && *stype == stNONE && matchtoken(':')) {
     cell val2;
@@ -624,11 +640,24 @@ static void try_parse_colon_strict_type(int *tag, int *is_string, int *stype, in
         } else {
           apply_strict_type(st, tag, is_string);
         }
+        if (out_is_slice != NULL && matchtoken('[')) {
+          needtoken(']');
+          *out_is_slice = TRUE;
+          *is_string = FALSE;
+          *stype = stNONE;
+          *out_class_id = 0;
+          sc_need_slice_rt = TRUE;
+        }
         return;
       }
     }
     error(10);
   }
+}
+
+static void try_parse_colon_strict_type(int *tag, int *is_string, int *stype, int *out_class_id)
+{
+  try_parse_colon_strict_type_ex(tag, is_string, stype, out_class_id, NULL);
 }
 
 static void parse(void);
@@ -1172,6 +1201,8 @@ int pc_compile(int argc, char *argv[])
   sc_parsenum=0;
   sc_need_slice_rt=FALSE;
   sc_need_json_rt=FALSE;
+  sc_expect_slice=FALSE;
+  sc_expect_slice_tag=0;
   sc_need_file_rt=FALSE;
   oop_reset_classes();
   inpfmark=pc_getpossrc(inpf_org);
@@ -3250,7 +3281,7 @@ static void declfuncvar(int fpublic,int fstatic,int fstock,int fconst)
     char lbl[sNAMEMAX+1];
     assert(strlen(str)<=sNAMEMAX);
     strcpy(lbl,str);
-    if (try_parse_label_strict_type(lbl,name,&tag,&is_str,&stype,&cid)) {
+    if (try_parse_label_strict_type_ex(lbl,name,&tag,&is_str,&stype,&cid,&sc_pending_slice)) {
       int om=owNONE,omu=FALSE,omc=FALSE;
       if (own_parse_qualifier(&om,&omu,&omc)) {
         sc_pending_own_mode=om;
@@ -3317,13 +3348,13 @@ static void declfuncvar(int fpublic,int fstatic,int fstock,int fconst)
     strcpy(name,str);
     if (!sc_pending_slice) {
       int om=owNONE,omu=FALSE,omc=FALSE;
-      try_parse_colon_strict_type(&tag,&is_str,&stype,&cid);
-      if (stype!=stNONE && own_parse_qualifier(&om,&omu,&omc)) {
+      try_parse_colon_strict_type_ex(&tag,&is_str,&stype,&cid,&sc_pending_slice);
+      if ((stype!=stNONE || sc_pending_slice) && own_parse_qualifier(&om,&omu,&omc)) {
         sc_pending_own_mode=om;
         sc_pending_own_mut=omu;
         sc_pending_own_const=omc;
       }
-      if (stype!=stNONE) {
+      if (stype!=stNONE || sc_pending_slice) {
         sc_pending_string=is_str;
         sc_pending_strict_type=stype;
         sc_pending_class_id=cid;
@@ -3604,7 +3635,7 @@ static void declglb(char *firstname,int firsttag,int fpublic,int fstatic,int fst
         char lbl[sNAMEMAX+1];
         assert(strlen(str)<=sNAMEMAX);
         strcpy(lbl,str);
-        if (try_parse_label_strict_type(lbl,name,&tag,&is_string,&stype,&cid)) {
+        if (try_parse_label_strict_type_ex(lbl,name,&tag,&is_string,&stype,&cid,&is_slice)) {
           got_strict=TRUE;
           own_parse_qualifier(&own_mode,&own_mut,&own_const);
         } else {
@@ -3638,8 +3669,8 @@ static void declglb(char *firstname,int firsttag,int fpublic,int fstatic,int fst
         assert(strlen(str)<=sNAMEMAX);
         strcpy(name,str);                 /* save symbol name */
         if (!is_slice) {
-          try_parse_colon_strict_type(&tag,&is_string,&stype,&cid);
-          if (stype!=stNONE)
+          try_parse_colon_strict_type_ex(&tag,&is_string,&stype,&cid,&is_slice);
+          if (stype!=stNONE || is_slice)
             own_parse_qualifier(&own_mode,&own_mut,&own_const);
         } else {
           own_parse_qualifier(&own_mode,&own_mut,&own_const);
@@ -3985,7 +4016,7 @@ static int declloc(int fstatic)
       char lbl[sNAMEMAX+1];
       assert(strlen(str)<=sNAMEMAX);
       strcpy(lbl,str);
-      if (try_parse_label_strict_type(lbl,name,&tag,&is_string,&stype,&cid)) {
+      if (try_parse_label_strict_type_ex(lbl,name,&tag,&is_string,&stype,&cid,&is_slice)) {
         int om=owNONE,omu=FALSE,omc=FALSE;
         got_strict=TRUE;
         own_parse_qualifier(&om,&omu,&omc);
@@ -4028,8 +4059,8 @@ static int declloc(int fstatic)
       strcpy(name,str);                   /* save symbol name */
       if (!is_slice) {
         int om=owNONE,omu=FALSE,omc=FALSE;
-        try_parse_colon_strict_type(&tag,&is_string,&stype,&cid);
-        if (stype!=stNONE)
+        try_parse_colon_strict_type_ex(&tag,&is_string,&stype,&cid,&is_slice);
+        if (stype!=stNONE || is_slice)
           own_parse_qualifier(&om,&omu,&omc);
         own_mode=om; own_mut=omu; own_const=omc;
         if (stype==stANY)
@@ -4143,15 +4174,30 @@ static int declloc(int fstatic)
         int explicit_init=FALSE;/* is the variable explicitly initialized? */
         if (matchtoken('=')) {
           int allow_arr = (is_string || stype!=stNONE);
+          int saved_es = sc_expect_slice;
+          int saved_est = sc_expect_slice_tag;
           sym->usage &= ~uDEFINE;   /* temporarily mark the variable as undefined to prevent
                                      * possible self-assignment through its initialization expression */
+          if (is_slice) {
+            sc_expect_slice = TRUE;
+            sc_expect_slice_tag = tag;
+          }
           doexpr(FALSE,FALSE,allow_arr,FALSE,&ctag,NULL,TRUE);
+          sc_expect_slice = saved_es;
+          sc_expect_slice_tag = saved_est;
           /* Auto-infer class type for untyped "new p = new Player(...);" */
           if (stype==stANY && !was_explicit_any && sc_last_expr_strict_type==stCLASS && sc_last_expr_class_id>0) {
             stype=stCLASS;
             cid=sc_last_expr_class_id;
             sym->strict_type=stCLASS;
             sym->class_id=cid;
+          } else if (stype==stANY && !was_explicit_any && !is_slice && sc_last_expr_is_slice) {
+            is_slice=TRUE;
+            stype=stNONE;
+            sym->flags|=flagSLICE;
+            sym->strict_type=stNONE;
+            sym->tag=ctag;
+            tag=ctag;
           } else if (sc_last_expr_is_file_read && stype==stJSON) {
             symbol *rtsym=findglb("__file_parse_auto",sGLOBAL);
             sc_need_slice_rt=TRUE;
@@ -5721,11 +5767,19 @@ static int newfunc(char *firstname,int firsttag,int fpublic,int fstatic,int stoc
       int rcid=0;
       int rst=strict_or_class_from_name(rstr,&rcid);
       if (rst!=stNONE) {
-        int rtag=0,ris_str=FALSE;
+        int rtag=0,ris_str=FALSE,ris_slice=FALSE;
         if (rst==stCLASS) {
           sc_need_slice_rt=TRUE;
         } else {
           apply_strict_type(rst,&rtag,&ris_str);
+        }
+        if (matchtoken('[')) {
+          needtoken(']');
+          ris_slice=TRUE;
+          ris_str=FALSE;
+          rst=stNONE;
+          rcid=0;
+          sc_need_slice_rt=TRUE;
         }
         if ((sym->usage & uFORWARD)!=0 && sym->strict_type!=stNONE && (sym->strict_type!=rst || sym->class_id!=rcid))
           error(25);
@@ -5733,6 +5787,10 @@ static int newfunc(char *firstname,int firsttag,int fpublic,int fstatic,int stoc
         sym->class_id=rcid;
         sym->tag=rtag;
         tag=rtag;
+        if (ris_slice) {
+          sym->flags|=flagSLICE;
+          is_slice_ret=TRUE;
+        }
         if (ris_str) {
           sym->flags|=flagSTRING;
           is_string_ret=TRUE;
@@ -6078,7 +6136,7 @@ static int declargs(symbol *sym,int chkshadow)
           int ttag=0;
           assert(strlen(ptr)<=sNAMEMAX);
           strcpy(lbl,ptr);
-          if (try_parse_label_strict_type(lbl,name,&ttag,&is_string,&stype,&cid)) {
+          if (try_parse_label_strict_type_ex(lbl,name,&ttag,&is_string,&stype,&cid,&is_slice)) {
             own_parse_qualifier(&own_mode,&own_mut,&own_const);
             tags[0]=ttag;
             numtags=1;
@@ -6128,8 +6186,8 @@ static int declargs(symbol *sym,int chkshadow)
         if (name!=ptr) strcpy(name,ptr);               /* save symbol name */
         if (!is_slice && numtags==0 && stype==stNONE) {
           int ttag=0;
-          try_parse_colon_strict_type(&ttag,&is_string,&stype,&cid);
-          if (stype!=stNONE) {
+          try_parse_colon_strict_type_ex(&ttag,&is_string,&stype,&cid,&is_slice);
+          if (stype!=stNONE || is_slice) {
             own_parse_qualifier(&own_mode,&own_mut,&own_const);
             tags[0]=ttag;
             numtags=1;
@@ -10424,7 +10482,17 @@ static void doreturn(void)
     /* "return <value>" */
     if ((rettype & uRETNONE)!=0)
       error(78);                        /* mix "return;" and "return value;" */
-    ident=doexpr(TRUE,FALSE,TRUE,FALSE,&tag,&sym,TRUE);
+    {
+      int saved_es = sc_expect_slice;
+      int saved_est = sc_expect_slice_tag;
+      if (curfunc!=NULL && (curfunc->flags & flagSLICE)!=0) {
+        sc_expect_slice = TRUE;
+        sc_expect_slice_tag = curfunc->tag;
+      }
+      ident=doexpr(TRUE,FALSE,TRUE,FALSE,&tag,&sym,TRUE);
+      sc_expect_slice = saved_es;
+      sc_expect_slice_tag = saved_est;
+    }
     needtoken(tTERM);
     /* Ownership check on returned value (before scope cleanup) */
     if (sc_last_expr_own_sym!=NULL && sc_last_expr_own_sym->own_mode==owBORROWED) {

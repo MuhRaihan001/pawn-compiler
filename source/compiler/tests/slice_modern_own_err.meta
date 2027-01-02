@@ -1,0 +1,10 @@
+{
+  'test_type': 'output_check',
+  'errors': """
+slice_modern_own_err.pwn(6) : error 318: cannot mutably access "ro" through a const or shared borrow
+slice_modern_own_err.pwn(7) : error 318: cannot mutably access "ro" through a const or shared borrow
+slice_modern_own_err.pwn(8) : error 318: cannot mutably access "ro" through a const or shared borrow
+slice_modern_own_err.pwn(11) : error 321: cannot access "nums" while it is mutably borrowed (borrow on line 3)
+slice_modern_own_err.pwn(14) : error 317: expected an owned value for "s"; use move() or create a new resource
+"""
+}

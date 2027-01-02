@@ -1141,6 +1141,8 @@ SC_VDECL int sc_pending_own_mut;
 SC_VDECL int sc_pending_own_const;
 SC_VDECL int sc_in_own_loop;
 SC_VDECL int sc_cur_class_id;
+SC_VDECL int sc_expect_slice;
+SC_VDECL int sc_expect_slice_tag;
 SC_FUNC int strict_type_from_name(const char *name);
 SC_FUNC const char *strict_type_name(int stype);
 SC_FUNC int infer_expr_strict_type(int expr_stype, int expr_tag, int expr_ident, int expr_is_string);
