@@ -460,6 +460,10 @@ uint64_t cache_compute_flags_hash(int ver_int, int cell_size, int sc_debug,
     vals[7] = (uint32_t)pc_compat;
     vals[8] = (uint32_t)sc_ctrlchar;
     h = cache_hash_bytes(vals, sizeof(vals), 0x31484350ULL);
+    /* Include compiler build fingerprint so upgrading/rebuilding pawncc/pawnc
+     * automatically invalidates stale .pcache and .pch snapshots. */
+    h = cache_hash_bytes("PAWNO_OPT_V2_" __DATE__ "_" __TIME__,
+                         sizeof("PAWNO_OPT_V2_" __DATE__ "_" __TIME__) - 1, h);
     /* Ownership/destruction semantics change generated code even with identical
      * CLI flags; bump the cache domain so pre-ownership AMX is never restored. */
     h = cache_hash_bytes("PAWNO_OWNERSHIP_V2", sizeof("PAWNO_OWNERSHIP_V2") - 1, h);

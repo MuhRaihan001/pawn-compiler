@@ -7,15 +7,14 @@
 
 /* -------------------------------------------------------------------------
  * VMHeap: Real C malloc/free block allocator with virtual AMX addresses
- *   Address encoding: AMX_VMHEAP_TAG (0x80000000) | (block_id << 18) | byte_off
- *   - block_id: 1 .. 8191 (recycled via O(1) free-list on free)
- *   - byte_off: 0 .. 262140 (up to 65,536 cells = 256 KB per block)
+ *   Address encoding: AMX_VMHEAP_TAG (0x80000000) | (block_id << 20) | byte_off
+ *   - block_id: 1 .. 2047 (recycled via O(1) free-list on free)
+ *   - byte_off: 0 .. 1048572 (up to 262,144 cells = 1 MB per block)
  * ------------------------------------------------------------------------- */
-#define VMHEAP_MAX_BLOCKS  8192
-#define VMHEAP_OFF_MASK    0x3FFFFU
-#define VMHEAP_ID_SHIFT    18
-#define VMHEAP_ID_MASK     0x1FFFU
-#define VMHEAP_MAX_CELLS   ((VMHEAP_OFF_MASK + 1) / sizeof(cell))
+#define VMHEAP_MAX_BLOCKS  2048
+#define VMHEAP_OFF_MASK    0xFFFFFU
+#define VMHEAP_ID_SHIFT    20
+#define VMHEAP_ID_MASK     0x7FFU
 
 typedef struct s_vm_block {
   cell *cells;
